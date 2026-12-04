@@ -1,0 +1,291 @@
+---
+name: device-reel
+description: Make a film of an app running on 3D device models (phone, laptop, tablet) rendered in Blender, from a brief to a delivered file. Use when the user wants a product film, launch video or device mockup of their app; or when correcting, re-cutting or re-rendering one already under way.
+---
+
+# Device reel
+
+A device reel is a film of an app at work on the screens of 3D device models,
+rendered in Blender. Three sources decide it, each with one home:
+
+| Source    | Lives in               | Decides                                    |
+| --------- | ---------------------- | ------------------------------------------ |
+| Mechanics | this file              | the steps and their checks, for every film |
+| Brief     | `<film>/brief.json`    | this film: devices, story, engines, delivery |
+| Look      | a look source          | taste: studio, light, lens, motion, cuts   |
+
+Every number of taste comes from the brief's look. A film is one directory,
+and the user's approval is a reply in the conversation, asked for with the
+evidence in front of them.
+
+How to launch the app hidden, its stand-ins, its simulator and its demo data
+are that project's knowledge: read the app-launch recipe from the project's
+own skill or docs, and write there what this film teaches about it.
+
+## Commands
+
+| Command              | Does                                                           |
+| -------------------- | -------------------------------------------------------------- |
+| `reel-doctor`        | says what this machine still lacks to make a film              |
+| `reel-config`        | shows and changes the settings every film shares               |
+| `reel-looks`         | lists the looks available, fetches one from a web address      |
+| `reel-brief-check`   | prints what the brief still lacks                              |
+| `reel-contact-sheet` | tiles the film, a row per shot: first, middle and last frame   |
+| `reel-render-shot`   | renders one shot until it holds exactly its frames, or fails   |
+| `reel-assemble`      | builds the film from the graded shots, in the cut list's order |
+
+They live in `bin/`, beside this file, and need Node 22.18 or later and
+nothing else. Where `reel-doctor` is on PATH, call them by name; elsewhere
+call each by its path, `<this skill's folder>/bin/reel-<name>`. Each one's
+options are in its `--help`, its output and exit codes in the header of its
+`reel.<name>.mts`.
+
+## Looks
+
+A **look** is one file, `<name>.md`, prose for you to read, and a **look
+source** is a folder of them. The brief names a look; it is taken from the
+first source that has it:
+
+1. the film's own `looks/`;
+2. the private folder, `~/.agents/looks/`: its own files, then each of its
+   subfolders in name order;
+3. the folders the settings list (`reel-config add looks <folder>`), in order;
+4. the looks fetched from a web address (`reel-looks add <url>`);
+5. this skill's `looks/`, which ships `TEMPLATE.md` and the looks free to
+   publish.
+
+`reel-looks list` shows every look with its source and file.
+
+A shared, access-controlled online folder (a synced cloud drive, a private
+repository checked out) becomes a source by linking it under the private
+folder or adding it to the settings; whoever is invited to it shares its
+looks.
+
+A look at a web address is fetched once and read from its copy; the brief may
+name it by its name or by its address. When `reel-looks add` exits 3 the
+address is protected: read the document with a connector or authenticated
+tool of this session and store it as that message says. With no access to
+it, say so plainly and let the user choose another look.
+
+To write a look, copy `looks/TEMPLATE.md` to `<name>.md` in the source it
+belongs to and give every field a value. A recipe that is someone else's
+goes in a private source, with its origin in one line.
+
+## The film on disk
+
+```
+<film>/brief.json                the brief
+<film>/cuts.json                 the cut list: {"fps": 30, "shots": [{"name": "wide", "frames": 105}]}
+<film>/shots/<name>/edit/        the screen footage of the shot (edit/<device>/ when it shows several screens)
+<film>/shots/<name>/shot.blend   the saved scene of the shot, running from frame 1
+<film>/shots/<name>/raw/         its ungraded frames, when a grade script is used
+<film>/shots/<name>/graded/      its finished frames, 0001.png onwards
+<film>/<output>.mp4              the film
+```
+
+The **shot** is the unit of work, and the **cut list** is the single source
+of the film's order and of each shot's length. A change to one shot rebuilds
+that shot's folder and nothing else; a change of order or length is an edit
+of `cuts.json`. Run the commands from the film's directory.
+
+## Steps
+
+### 0. Setup
+
+On the first film on a machine, run `reel-doctor`. Each `missing` line names
+an item and what it needs: fix it yourself where you can, otherwise tell the
+user exactly what to install. An `absent` line is an option left unused.
+
+When the missing item is `look`, offer the user, in this order:
+
+1. an address or a file of a look they have: `reel-looks add <url>`, or copy
+   the file into the private folder;
+2. a shared folder of looks already on this disk:
+   `reel-config add looks <folder>`;
+3. writing one with them from `looks/TEMPLATE.md`.
+
+Done when `reel-doctor` exits 0.
+
+### 1. Brief
+
+Copy `brief.example.json` (beside this file) to `<film>/brief.json` and fill
+every field from the request. Ask the user for each field the request leaves
+open, in one message.
+
+- `story` lists the beats in order, each one a real action of a real user.
+- `fidelity.real` names what must be a real capture, `fidelity.reproduced`
+  what may be rebuilt to look real, `fidelity.elide` the steps of the real
+  flow the film may skip.
+- `privacy` lists everything of the user's that a screen will show: e-mail
+  addresses, avatars, browser extensions, device names on the local network.
+  Each item is `approved` by the user or `neutralised` in the capture.
+- `look` names a look of one of the look sources, or its web address. When
+  the user names none, show them `reel-looks list` and let them pick.
+
+Read the look's file; `reel-brief-check` reports a look that is missing,
+shadowed or behind an unreadable source. Where the brief and the look disagree (a duration outside the
+look's range, sound where the look has none), name the conflict and let the
+user choose.
+
+Done when `reel-brief-check` exits 0 and the user has
+approved the brief as shown to them.
+
+### 2. Storyboard
+
+Walk the real flow in the real app, from a clean install, and write down
+every action the user performs: installing, signing in through the system
+browser, granting a permission, scanning a code with the phone's camera,
+waiting. Each action becomes a beat of `story`, or an entry of
+`fidelity.elide` the user has approved.
+
+Done when every action of the walk-through maps to a beat or to an approved
+elision, and the brief has been checked again.
+
+### 3. Capture
+
+Capture the screen footage of every beat, following the project's app-launch
+recipe, with the manners of a guest on the user's machine:
+
+- Run headless or hidden; the user's focus and frontmost app stay theirs.
+- Give every app a throwaway profile, home and data directory made for this
+  film; the user's own profiles and app data stay as they are.
+- Capture each `fidelity.real` item from the running app; build each
+  `fidelity.reproduced` item from measurements of the real thing.
+
+Cut the footage into shots: `shots/<name>/edit/` holds the frames of each, and
+`cuts.json` lists them in film order.
+
+Write the capture report: the **real-vs-reproduced table** (one row per
+beat: the beat, real or reproduced, how it was obtained), and the privacy
+list with what was neutralised and how.
+
+Done when `reel-contact-sheet --stage edit --out storyboard.jpg` exits
+0 and the report has a row for every beat.
+
+### 4. Storyboard gate
+
+Show the user the storyboard sheet, the real-vs-reproduced table and the
+privacy list, and ask for approval. This is the cheap place for corrections
+about the story: a missing step found here costs a capture; found after the
+final render, it costs the render again.
+
+Until the gate is passed, render single test frames only.
+
+Done when the user has approved all three, and every privacy item is
+`approved` or `neutralised`.
+
+### 5. Scene
+
+Build the scene the look describes: the brief's device models at real scale
+and in the brief's colours, the look's studio and light, each screen showing
+its footage. Collect the author and licence of every third-party asset into
+the brief's `credits` as it comes in.
+
+Done when a test frame of each device shows its screen upright, unmirrored
+and filling the glass, and a pixel sampled on a white area of the interface
+matches the look's colour rule.
+
+### 6. Shots
+
+Give each shot of the cut list its camera, within the look's lens and motion
+limits, and save it as `shots/<name>/shot.blend`: the scene, that shot's
+footage on the screens, frames 1 to the shot's length.
+
+**Legibility check**, per shot: render one frame of the action at 50% of the
+delivery resolution and look at it. The action of the shot reads at the size
+it has in frame: the control being clicked, the text being typed, the code
+being scanned. Reframe until it does.
+
+Done when every shot has a saved `shot.blend` and a 50% test frame that
+passes the legibility check.
+
+### 7. Animatic
+
+Render every shot with the brief's `engine.draft` at the look's animatic
+settings, assemble, and show the user the film:
+
+```sh
+reel-render-shot --shot shots/<name> --blend shots/<name>/shot.blend \
+  --frames <n> --engine <draft engine> --samples <n> --percent <n>
+reel-assemble --out animatic.mp4
+```
+
+The animatic is judged for story, order, framing and rhythm; its light and
+colour are the draft engine's.
+
+Done when the user has approved the animatic.
+
+### 8. Final render
+
+Before starting, measure: the size of one final frame times the film's
+frames fits the free disk twice over, and the time of one final frame times
+the film's frames is told to the user.
+
+Render each shot with the brief's `engine.final` at the look's final
+settings, in the background, one shot at a time, with `--fresh` so that no
+frame of the animatic survives:
+
+```sh
+reel-render-shot --fresh --shot shots/<name> --blend shots/<name>/shot.blend \
+  --frames <n> --engine <final engine> --samples <n>
+```
+
+`reel-render-shot` restarts a Blender that the system killed and resumes at
+the first missing frame. Wait on its last line: `<name> DONE`, or
+`<name> FAILED` with the count it reached and the log to read. Stop a render
+by its process id.
+
+Done when every shot of the cut list has printed `DONE`.
+
+### 9. Assemble and review
+
+```sh
+reel-assemble --out <output>.mp4
+reel-contact-sheet --out sheet.jpg
+```
+
+`reel-assemble` checks every shot's frame count against the cut list and
+writes the film only when all match; a refusal names the shots to render
+again. The end card is a shot like any other, last in the cut list.
+
+Look at the sheet: each row is a shot, and the last tile of a row with the
+first tile of the next are the two sides of a cut. Then deliver the film's
+path with its length, the credits, and the real-vs-reproduced table.
+
+Done when the film exists, you have looked at every row and every cut of the
+sheet, each `credits` entry has its author and licence, and the delivery
+matches the brief's `delivery`.
+
+## Corrections
+
+- **Name the film first.** When feedback says "the beginning" or "that shot"
+  and several films or versions are open, say which film and which shot you
+  take it to mean before rendering anything.
+- **A shot changed**: rebuild its `edit/` and `shot.blend`, pass its
+  legibility check, render it with `--fresh`, assemble. The other shots keep
+  their frames.
+- **Order or length changed**: edit `cuts.json`, render the shots whose
+  length changed, assemble.
+- **The story changed** (a beat added, an elision withdrawn): update the
+  brief and return to step 2. The storyboard gate is passed again before any
+  render longer than a test frame.
+
+## An external scripts archive
+
+The Blender side of steps 5 and 6 and the capture tooling of step 3 are
+written per film, or come from an archive of scripts the user has:
+`reel-config set scripts <folder>` records it, `reel-doctor` reports it, and
+a brief's `reel_scripts` names another for one film. The one this skill was
+built around is `blender-device-reel` by Paul (0xca0a on X), shared
+privately and kept outside this repository: its `SKILL.md` lists its scripts.
+Read a script before its first run. Where the archive's own workflow and this
+file disagree, this file's steps and the brief's look decide.
+
+With it, a final shot is rendered and graded by the archive's own pair of
+scripts:
+
+```sh
+reel-render-shot --fresh --shot shots/<name> --blend shots/<name>/shot.blend \
+  --frames <n> --engine cycles --samples <n> \
+  --script <scripts>/blender/render.py --grade <scripts>/grade.sh
+```

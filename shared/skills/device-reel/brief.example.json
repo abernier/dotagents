@@ -1,0 +1,62 @@
+{
+  "title": "Example: first sync",
+  "output": "example-first-sync",
+  "devices": [
+    {
+      "name": "laptop",
+      "model": "https://example.com/models/laptop-16",
+      "colour": "silver",
+      "wallpaper": "stock system wallpaper, tidy menu bar"
+    },
+    {
+      "name": "phone",
+      "model": "models/phone.glb",
+      "colour": "white",
+      "wallpaper": "the app, full screen"
+    }
+  ],
+  "story": [
+    {
+      "beat": "install",
+      "action": "drags the app into Applications and opens it",
+      "device": "laptop"
+    },
+    {
+      "beat": "sign-in",
+      "action": "signs in through the system browser",
+      "device": "laptop"
+    },
+    {
+      "beat": "scan",
+      "action": "scans the pairing code with the phone's camera",
+      "device": "phone"
+    },
+    {
+      "beat": "result",
+      "action": "sees the first sync arrive on both screens",
+      "device": "laptop"
+    }
+  ],
+  "duration_seconds": 30,
+  "engine": { "draft": "eevee", "final": "cycles" },
+  "look": "name-of-a-look",
+  "fidelity": {
+    "real": ["every screen of the app", "the browser sign-in page"],
+    "reproduced": ["the desktop behind the app window", "the camera viewfinder"],
+    "elide": []
+  },
+  "privacy": [
+    { "item": "account e-mail in the sign-in page", "decision": "neutralised" },
+    { "item": "browser toolbar extensions", "decision": "neutralised" }
+  ],
+  "delivery": {
+    "resolution": [1920, 1080],
+    "fps": 30,
+    "sound": false,
+    "end_card": "logo and name"
+  },
+  "credits": [
+    { "asset": "laptop model", "author": "Jane Doe", "licence": "CC BY 4.0" },
+    { "asset": "phone model" }
+  ]
+}
