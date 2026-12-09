@@ -1,7 +1,9 @@
 ---
 name: perf-race
-description: Run a benchmark-driven multi-candidate performance optimization race — baseline, isolated candidate worktrees (parallel or sequential), serialized A/B selection, one-by-one integration with gates, and cleanup. Use when optimizing a hot path or target metric with a real benchmark, or when invoked with /perf-race or $perf-race.
+description: Run a benchmark-driven multi-candidate performance optimization race — baseline, isolated candidate worktrees (parallel or sequential), serialized A/B selection, one-by-one integration with gates, and cleanup. Invoke only when explicitly requested with /perf-race or $perf-race.
 argument-hint: "[goal] [--swarm|--no-swarm] [--effort=low|medium|high] [--candidates=N] [--target=<host|device>] [--base=<ref>] [--bench=<cmd>] [--no-integrate]"
+disable-model-invocation: true
+codex-adapter: true
 ---
 
 # Perf Race
