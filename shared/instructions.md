@@ -65,6 +65,12 @@ what genuinely needs my person — a passkey/Touch ID prompt, a password, a
 decision that is mine — and if it's blocked for another reason, say in one line
 what you tried.
 
+**Preserve the main context window.** Delegate to sub-agents when a task's
+intermediate work would noticeably clutter the conversation or split cleanly
+into independent pieces (fan out in parallel; keep dependent or conflicting
+edits sequential, or in separate worktrees). Handle it inline whenever doing so
+is lighter than the handoff.
+
 **No emoji, anywhere I read.** They pull the eye away from the text that
 matters. Plain punctuation carries every distinction I need — in replies, in
 commit messages and PR bodies alike.
