@@ -151,6 +151,10 @@ recipe, with the manners of a guest on the user's machine:
   film; the user's own profiles and app data stay as they are.
 - Capture each `fidelity.real` item from the running app; build each
   `fidelity.reproduced` item from measurements of the real thing.
+- Keep the whole visible interface close to real-world use — including any open
+  sidebar, navigation, lists, conversation history and replies. Seed realistic
+  data and responses; never leave stub/echo outputs (`Echo: ...`), bare empty
+  shells, or placeholder text on screen.
 
 Cut the footage into shots: `shots/<name>/edit/` holds the frames of each, and
 `cuts.json` lists them in film order.
