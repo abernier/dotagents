@@ -65,16 +65,6 @@ what genuinely needs my person — a passkey/Touch ID prompt, a password, a
 decision that is mine — and if it's blocked for another reason, say in one line
 what you tried.
 
-**Standing request: delegate to sub-agents.** Read this as me having typed "use
-sub-agents for this" in every prompt — a request, not a preference to weigh, so
-any "unless the user requested it" rule is already satisfied; if something still
-forbids it, say so in one line instead of silently working inline. To conserve
-context and avoid the "dumb-zone" (~150k tokens), delegate whenever possible and
-orchestrate rather than work inline: fan out what is independent in a single
-message, sequential as soon as one needs another's output or two would write the
-same files (or give each its own worktree). Sub-agents only — workflows and deep
-research I ask for by name.
-
 **No emoji, anywhere I read.** They pull the eye away from the text that
 matters. Plain punctuation carries every distinction I need — in replies, in
 commit messages and PR bodies alike.
