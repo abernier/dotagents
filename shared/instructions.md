@@ -11,26 +11,7 @@ instructions, `~/.agents/local.md`: loaded beside this file, never versioned.
 Everything published (code, comments, commits, PRs, docs) is in English, so it
 stays pickup-able internationally.
 
-To _drive_ a browser yourself instead — a scripted run, an unpacked extension —
-open **Chrome for Testing**, which wears a yellow `Test` badge I can spot in the
-Dock. Never launch a second instance of my own Chrome on another profile: it
-carries my exact icon, and I can no longer tell your window from mine. Headed,
-always — a headless browser has no window and no icon, so I have every reason to
-believe nothing is happening.
-
-Launch it with `--use-mock-keychain --password-store=basic` and a throwaway
-`--user-data-dir` (in the scratchpad), every time — by hand, for a Playwright or
-Puppeteer run, or from a sub-agent (put them in its prompt). Without them it
-asks macOS for my login keychain ("Chromium Safe Storage") and a password dialog
-lands in my face for a test window that never needed it.
-
-Launch it in the background too, so it never jumps in front of the window I am
-working in: `open -g -n -a "<path>/Google Chrome for Testing.app" --args <flags>
---remote-debugging-port=<port>`, then attach with Playwright's
-`chromium.connectOverCDP` or Puppeteer's `puppeteer.connect`. Never let
-Playwright or Puppeteer `launch()` it: they run the binary directly, and macOS
-brings it to the front. Never call `bringToFront()` either. The Dock badge is
-enough for me to see it is running.
+To _drive_ a browser yourself (scripted runs, Playwright/Puppeteer, unpacked extensions), launch **Chrome for Testing** headed and in the background — never a second profile of my own Chrome, never Playwright/Puppeteer `launch()`, and never `bringToFront()`: `open -g -n -a "<path>/Google Chrome for Testing.app" --args --use-mock-keychain --password-store=basic --user-data-dir=<scratch-dir> --remote-debugging-port=<port>`, then attach via `connectOverCDP` / `puppeteer.connect` (pass the keychain flags to sub-agents too, to avoid macOS login keychain prompts).
 
 ## Conventions
 

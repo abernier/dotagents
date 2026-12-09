@@ -235,7 +235,8 @@ reel-render-shot --fresh --shot shots/<name> --blend shots/<name>/shot.blend \
 ```
 
 `reel-render-shot` restarts a Blender that the system killed and resumes at
-the first missing frame. Wait on its last line: `<name> DONE`, or
+the first missing frame. Always render through it (never a hand-written
+`blender -a` loop), and wait on its last line: `<name> DONE`, or
 `<name> FAILED` with the count it reached and the log to read. Stop a render
 by its process id.
 

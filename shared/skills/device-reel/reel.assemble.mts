@@ -12,6 +12,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
 } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { main, ReelError, required, text, UsageError } from "./reel.cli.mts";
@@ -39,7 +40,7 @@ film with a missing, short or long shot.
 function linkSequence(directory: string, files: string[]) {
   mkdirSync(directory, { recursive: true });
   for (const name of readdirSync(directory)) {
-    if (/^\d{6}\.png$/.test(name)) rmSync(join(directory, name));
+    if (/^\d{6}\.png$/.test(name)) unlinkSync(join(directory, name));
   }
   files.forEach((file, at) => {
     symlinkSync(

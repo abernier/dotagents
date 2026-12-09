@@ -15,7 +15,7 @@ The gate is the `lgtm` script in the repo's `package.json`: `pnpm run lgtm`.
 
 **`BENCH_SKIP=1` is the standard opt-out for the bench leg of `LGTM`.** When set (`BENCH_SKIP=1 pnpm run LGTM`), `LGTM` runs every other leg (typecheck, tests, e2e, regression, etc.) and skips only the bench leg. Use it when splitting the heavy gate onto a quiet machine (`BENCH_SKIP=1 pnpm run LGTM` locally plus `bench-remote <host> -- <bench leg>`) so the bench runs once on the calm host instead of twice.
 
-Read the repo's `package.json` to learn what each one runs; the script owns its own legs and thresholds, this skill never restates them.
+Read the repo's `package.json` to learn what each one runs; the script owns its own legs and thresholds, this skill never restates them. Where a repo defines no `lgtm` script, its CI workflow (`.github/workflows/`) is the gate's source of truth.
 
 ## The same gate everywhere
 
@@ -52,7 +52,7 @@ Before declaring a branch ready: an exhaustive review of `git diff <base>...HEAD
 
 ## Merge the way the repo merges
 
-Read the merge method off the main branch's history (`git log --merges -5` or `gh pr view --json mergedBy,mergeCommit`) and keep to it: a repo that squashes gets one commit per PR, a repo that merge-commits keeps its merge commits. Never switch a repo's method on your own.
+Read the merge method off the main branch's history (`git log --merges -5` or `gh pr view --json mergedBy,mergeCommit`) and keep to it: a repo that squashes gets one commit per PR, a repo that merge-commits keeps its merge commits. Never switch a repo's method on your own. Inside a git worktree, omit `--delete-branch` on `gh pr merge` when the base branch is checked out in the main repo.
 
 A changesets "Version Packages" PR merges the same way, provided `.changeset/config.json` keeps `"commit": false` — the default, and the setting to keep: changesets/action then writes the version commit, as a plain "Version Packages". With `"commit": true` the changesets CLI writes it instead, and its default message carries `[skip ci]`; squashed or rebased, that message lands on main and the release run never starts. Fix the config; until then, merge that PR with a merge commit (`gh pr merge --merge`), whose own message tops the push, and CI runs.
 

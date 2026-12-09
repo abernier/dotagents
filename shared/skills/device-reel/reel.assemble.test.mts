@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
@@ -88,8 +94,38 @@ test(
     ]);
     const result = assemble(["--out", "film.mp4"]);
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(existsSync(join(directory, "sequence", "000007.png")), false);
+    assert.equal(
+      lstatSync(join(directory, "sequence", "000007.png"), {
+        throwIfNoEntry: false,
+      }),
+      undefined,
+    );
     assert.equal(probe(join(directory, "film.mp4")).video.nb_read_frames, "6");
+  },
+);
+
+test(
+  "a renamed shot replaces dangling sequence links instead of failing with EEXIST",
+  { skip: noFfmpeg },
+  () => {
+    const { directory, assemble } = film();
+    assert.equal(assemble(["--out", "film.mp4"]).status, 0);
+    rmSync(join(directory, "shots", "detail"), {
+      recursive: true,
+      force: true,
+    });
+    writeFrames(directory, "closeup", "graded", 4);
+    writeCuts(directory, [
+      ["wide", 3],
+      ["closeup", 4],
+    ]);
+    const result = assemble(["--out", "film.mp4"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      readlinkSync(join(directory, "sequence", "000004.png")),
+      join(directory, "shots", "closeup", "graded", "0001.png"),
+    );
+    assert.equal(probe(join(directory, "film.mp4")).video.nb_read_frames, "7");
   },
 );
 
