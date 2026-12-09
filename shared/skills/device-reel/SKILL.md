@@ -32,7 +32,7 @@ own skill or docs, and write there what this film teaches about it.
 | `reel-brief-check`   | prints what the brief still lacks                              |
 | `reel-contact-sheet` | tiles the film, a row per shot: first, middle and last frame   |
 | `reel-render-shot`   | renders one shot until it holds exactly its frames, or fails   |
-| `reel-assemble`      | builds the film from the graded shots, in the cut list's order |
+| `reel-assemble`      | builds the film from the graded shots, or 2D edit footage (`--stage edit`), in the cut list's order |
 
 They live in `bin/`, beside this file, and need Node 22.18 or later and
 nothing else. Where `reel-doctor` is on PATH, call them by name; elsewhere
@@ -251,7 +251,9 @@ reel-contact-sheet --out sheet.jpg
 
 `reel-assemble` checks every shot's frame count against the cut list and
 writes the film only when all match; a refusal names the shots to render
-again. The end card is a shot like any other, last in the cut list.
+again. The end card is a shot like any other, last in the cut list. For a
+direct 2D delivery (without Blender), pass `--stage edit` (with optional
+`--size`, `--pad`, `--bg`) and inspect `reel-contact-sheet --stage edit --out sheet.jpg`.
 
 Look at the sheet: each row is a shot, and the last tile of a row with the
 first tile of the next are the two sides of a cut. Then deliver the film's

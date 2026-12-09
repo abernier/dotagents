@@ -251,3 +251,88 @@ test("a screen whose footage is short is named with its shot", () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /detail\/phone: 2 of 4 edit frames/);
 });
+
+test(
+  "2D edit assembly frames shots of different shapes onto one canvas",
+  { skip: noFfmpeg },
+  () => {
+    const { directory, assemble } = film();
+    writeFrames(directory, "wide", "edit", 3, [32, 20]);
+    writeFrames(directory, "detail", "edit", 4, [12, 26]);
+    const result = assemble([
+      "--out",
+      "film-2d.mp4",
+      "--stage",
+      "edit",
+      "--size",
+      "320x180",
+      "--pad",
+      "16",
+      "--bg",
+      "#0e1118",
+    ]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /2 shots, 7 frames, 0\.23 s at 30 fps, no sound/,
+    );
+    const { video, audio } = probe(join(directory, "film-2d.mp4"));
+    assert.equal(video.nb_read_frames, "7");
+    assert.deepEqual([video.width, video.height], [320, 180]);
+    assert.equal(video.sample_aspect_ratio, "1:1");
+    assert.equal(video.pix_fmt, "yuv420p");
+    assert.equal(audio, 0);
+  },
+);
+
+test("2D edit assembly refuses a short shot and encodes nothing: exit 1", () => {
+  const { directory, assemble } = film();
+  writeFrames(directory, "wide", "edit", 3);
+  writeFrames(directory, "detail", "edit", 2);
+  const result = assemble(["--out", "film-2d.mp4", "--stage", "edit"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /detail: 2 of 4 edit frames/);
+  assert.equal(existsSync(join(directory, "film-2d.mp4")), false);
+});
+
+test("2D edit assembly refuses multi-screen shots: exit 1", () => {
+  const { directory, assemble } = film();
+  writeFrames(directory, "wide", "edit", 3);
+  writeFrames(directory, "detail", "edit/laptop", 4);
+  writeFrames(directory, "detail", "edit/phone", 4);
+  const result = assemble(["--out", "film-2d.mp4", "--stage", "edit"]);
+  assert.equal(result.status, 1);
+  assert.match(
+    result.stderr,
+    /multi-screen shots: detail\/laptop, detail\/phone/,
+  );
+  assert.equal(existsSync(join(directory, "film-2d.mp4")), false);
+});
+
+test("2D edit assembly rejects invalid stage, odd size, oversized pad, or bad bg: exit 125", () => {
+  const { assemble } = film();
+  assert.equal(assemble(["--out", "film.mp4", "--stage", "raw"]).status, 125);
+  assert.equal(
+    assemble(["--out", "film.mp4", "--stage", "edit", "--size", "1281x720"])
+      .status,
+    125,
+  );
+  assert.equal(
+    assemble([
+      "--out",
+      "film.mp4",
+      "--stage",
+      "edit",
+      "--size",
+      "100x100",
+      "--pad",
+      "50",
+    ]).status,
+    125,
+  );
+  assert.equal(
+    assemble(["--out", "film.mp4", "--stage", "edit", "--bg", "#000,scale=1:1"])
+      .status,
+    125,
+  );
+});
