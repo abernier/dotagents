@@ -1,6 +1,7 @@
 ---
 name: pre-1-0
 description: Break compatibility freely while a project is pre-1.0 — no deprecation shims, no back-compat re-exports, no migrations. Use when a change would break persisted state, a stored schema, URL params, a shared link, or a published API, and when deciding whether that stance still holds.
+disable-model-invocation: true
 ---
 
 # Pre-1.0: breaking compatibility is free

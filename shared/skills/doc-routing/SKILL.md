@@ -1,6 +1,7 @@
 ---
 name: doc-routing
 description: Decide where a piece of knowledge goes — a symbol's own doc, a standalone document, or a decision record — and whether a decision is worth recording at all. Use when documenting something, choosing between a JSDoc and a doc, or wondering whether an ADR is warranted.
+disable-model-invocation: true
 ---
 
 # Doc routing

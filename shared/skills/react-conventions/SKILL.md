@@ -1,6 +1,7 @@
 ---
 name: react-conventions
 description: React conventions — composition over prop threading, controlled/uncontrolled split, usehooks-ts first, no latest-ref antipattern, no manual memoisation when the React Compiler is on, no hard-coded user-facing strings where there is an i18n layer, URL as a projection of state. Use when writing or reviewing a component or a hook.
+disable-model-invocation: true
 ---
 
 # React conventions

@@ -1,6 +1,7 @@
 ---
 name: typescript-conventions
 description: TypeScript conventions — inferred types over annotations, satisfies, JSDoc on every exported symbol, Zod as the runtime source of truth. Use when writing or reviewing TypeScript, or when a data structure crosses a validation boundary.
+disable-model-invocation: true
 ---
 
 # TypeScript conventions

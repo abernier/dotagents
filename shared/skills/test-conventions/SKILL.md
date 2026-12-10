@@ -1,9 +1,14 @@
 ---
 name: test-conventions
 description: Decide what to test and at which level — behaviour over implementation, the cheapest level that proves it, data attributes over visible text, a failing test before a fix. Use when writing a test, starting a bugfix, or weighing an e2e or perf spec against a cheaper one.
+disable-model-invocation: true
 ---
 
 # Test conventions
+
+## Repo policy comes first
+
+If the repo defines its own test policy (in `AGENTS.md`, `CLAUDE.md`, or a repo test doc), follow it first — including over the bugfix reproduction step below.
 
 ## Assert observable behaviour
 
@@ -31,15 +36,19 @@ A convention saying a change "ships with" a test says what a finished change inc
 
 Never assert on visible text to detect application state (`getByText("Synced")`) — translations change and text is ambiguous. Expose a `data-testid` or a semantic `data-*` attribute (`data-sync-state="synced"`) and assert on that.
 
+## No wall-clock time or async races
+
+Never rely on real time (`setTimeout`, `setInterval`, `Date.now`, `sleep`), polling loops, `fs.watch`, or concurrent promise ordering (`Promise.race`, interleaved async tasks) for synchronization. To test time-dependent logic (debounce, TTL, backoff, timeouts), inject a clock or extract a pure function `(state, now) => nextState`.
+
 ## Bugfix: reproduce first, then fix
 
-Start every bug with a failing test, never a blind fix. `mattpocock-skills`' `tdd` and `diagnosing-bugs` (`mattpocock-skills:tdd`, `mattpocock-skills:diagnosing-bugs`) own the method; this is the bar it has to clear.
+Start every bug with a failing check, never a blind fix. `mattpocock-skills`' `tdd` and `diagnosing-bugs` (`mattpocock-skills:tdd`, `mattpocock-skills:diagnosing-bugs`) own the method; this is the bar it has to clear.
 
-1. Reproduce — a focused test demonstrating the broken behaviour.
+1. Reproduce — a focused check demonstrating the broken behaviour.
 2. Fix minimally.
 3. Run the full suite for regressions.
 
-Colocate the reproduction with the module it exercises.
+Colocate and commit the reproduction when it belongs in the repo's suite. If the repo restricts new tests or reproducing requires a heavy/async setup, run a throwaway scratch script (`.scratch/` or temp dir), verify red -> green, and delete it before committing.
 
 ## Keep the suite simple
 

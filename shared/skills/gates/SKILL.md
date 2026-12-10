@@ -1,6 +1,7 @@
 ---
 name: gates
 description: Run the right gate before committing, pushing or merging, and read its result honestly. Use when about to commit, push, open a PR, after a git rebase or a stack restack, or when declaring a branch ready to merge.
+disable-model-invocation: true
 ---
 
 # Gates

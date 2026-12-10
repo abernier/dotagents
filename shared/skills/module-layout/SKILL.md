@@ -1,6 +1,7 @@
 ---
 name: module-layout
 description: Place a file, a symbol or a new abstraction — feature-oriented organisation, dot-scoped naming, no façade re-exports, dependency inversion at a feature boundary. Use when creating a module, moving or extracting a symbol, naming a sub-module, or weighing whether an abstraction earns its place.
+disable-model-invocation: true
 ---
 
 # Module layout

@@ -1,6 +1,7 @@
 ---
 name: shadcn-conventions
 description: shadcn/ui house rules — stay as stock as possible, never hand-edit the CLI-managed ui directory, customize through theme tokens, className and wrappers, build from the official examples and blocks, apply a DESIGN.md without touching stock components. Use alongside the official shadcn skill whenever a project has a components.json, when adding, styling or composing shadcn/ui components, or when applying a DESIGN.md or brand spec.
+disable-model-invocation: true
 ---
 
 # shadcn conventions
