@@ -1,6 +1,7 @@
 ---
 name: waymaker
 description: "Carry a charted /wayfinder map to a draft PR with no human in the loop: answers every open decision itself (traceable as waymaker:auto), then spec, tickets, implement in parallel worktrees, merge onto a feature branch, push. Use after /wayfinder has charted a map and you accept its decisions being made for you."
+argument-hint: "[map] [--max-decisions <n>]"
 disable-model-invocation: true
 ---
 

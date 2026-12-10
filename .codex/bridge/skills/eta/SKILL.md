@@ -1,6 +1,7 @@
 ---
 name: eta
 description: "Where every running task stands — a real ETA when it emits progress, an honest update when it does not"
+argument-hint: "[focus]"
 disable-model-invocation: true
 ---
 

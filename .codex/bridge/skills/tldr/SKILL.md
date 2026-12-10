@@ -1,6 +1,7 @@
 ---
 name: tldr
 description: "Re-state my last response, compressed — level 1 (a line), 2 (a handful of bullets), 3 (a short brief); an optional focus says what to keep"
+argument-hint: "[1|2|3] [focus]"
 disable-model-invocation: true
 ---
 

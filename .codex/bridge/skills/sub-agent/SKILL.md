@@ -1,6 +1,7 @@
 ---
 name: sub-agent
 description: "Run this prompt in a sub-agent instead of inline — the main session orchestrates and keeps only the distilled result, so the context window stays clean"
+argument-hint: "<prompt>"
 disable-model-invocation: true
 ---
 

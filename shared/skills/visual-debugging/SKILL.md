@@ -1,6 +1,7 @@
 ---
 name: visual-debugging
 description: Debug a visual, geometric or interactive bug in the running app — measure the DOM, never the screenshot. Use when a bug is about position, size, overlap, alignment, hit-testing or a pointer gesture, or when an aesthetic threshold has to be chosen.
+argument-hint: "[url]"
 ---
 
 # Visual and geometric debugging

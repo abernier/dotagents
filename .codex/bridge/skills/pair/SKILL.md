@@ -1,6 +1,7 @@
 ---
 name: pair
 description: "Pair-programming mode — the agent drives, you navigate; fast small slices with a live URL to look at together, heavy gates off"
+argument-hint: "[what to build | off]"
 disable-model-invocation: true
 ---
 

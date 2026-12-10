@@ -34,6 +34,11 @@ const metadataSchema = z.object({
     .boolean()
     .optional()
     .describe("Restrict the workflow to explicit user invocation."),
+  "argument-hint": z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Optional argument hint for slash-command autocomplete."),
   "codex-adapter": z
     .boolean()
     .optional()
@@ -147,7 +152,7 @@ export function syncSkills(
         ? join(repo, ".codex/bridge/skills", name)
         : dirname(source);
       const original = `~/.agents/${relative(repo, source).split("\\").join("/")}`;
-      const content = `---\nname: ${name}\ndescription: ${JSON.stringify(fields.description)}\n${explicit ? "disable-model-invocation: true\n" : ""}---\n\n${banner}\n\n${explicit ? "Invoke only when the user explicitly requests this workflow.\n\n" : ""}Read \`~/.codex/bridge/runtime.md\` for Codex runtime mappings.\nThen read \`${original}\` and follow its workflow with those mappings.\nThe original file is the source of truth; resolve its references from its own directory.\n`;
+      const content = `---\nname: ${name}\ndescription: ${JSON.stringify(fields.description)}\n${fields["argument-hint"] ? `argument-hint: ${JSON.stringify(fields["argument-hint"])}\n` : ""}${explicit ? "disable-model-invocation: true\n" : ""}---\n\n${banner}\n\n${explicit ? "Invoke only when the user explicitly requests this workflow.\n\n" : ""}Read \`~/.codex/bridge/runtime.md\` for Codex runtime mappings.\nThen read \`${original}\` and follow its workflow with those mappings.\nThe original file is the source of truth; resolve its references from its own directory.\n`;
       entries.push({
         name,
         claudeLink: join(repo, ".claude", category, file.name),

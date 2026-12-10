@@ -1,6 +1,7 @@
 ---
 name: to-impl
 description: "Run to-spec, to-tickets and implement-spec back to back on the current conversation, with no confirmation stop — every question the skills would ask is answered by you and recorded. --drawer adds one stop, the scope picker of to-spec-drawer"
+argument-hint: "[--drawer] [focus or extra context]"
 disable-model-invocation: true
 ---
 

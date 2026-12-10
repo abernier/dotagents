@@ -1,6 +1,7 @@
 ---
 name: sub-agents
 description: "Run this prompt in as many sub-agents as the work splits into — /sub-agent at scale, each agent kept under the dumb-zone, the main session only orchestrates and assembles"
+argument-hint: "<prompt>"
 disable-model-invocation: true
 ---
 

@@ -1,6 +1,7 @@
 ---
 name: harness
 description: "Manage the shared dotagents harness for Claude Code and Codex: inspect status, edit workflows or configuration, and synchronize installed home links."
+argument-hint: "[task]"
 ---
 
 # Harness

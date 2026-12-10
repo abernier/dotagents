@@ -1,6 +1,7 @@
 ---
 name: abort
 description: "Undo what this session created — the inventory first, an explicit go, then destroy in order of reversibility"
+argument-hint: "[scratchpad|pr|branch|memory|worktree]"
 disable-model-invocation: true
 ---
 

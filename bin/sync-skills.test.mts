@@ -74,11 +74,15 @@ test("portable skills share their original file; commands use generated runtime 
     syncSkills(repo, { check: true });
   }));
 
-test("runtime markers generate adapters and propagate explicit invocation from source", () =>
+test("runtime markers generate adapters and propagate explicit invocation and argument-hint from source", () =>
   inFixture((repo) => {
     writeFileSync(
       join(repo, "shared/skills/report/SKILL.md"),
-      "---\ndescription: Runtime report\ncodex-adapter: true\ndisable-model-invocation: true\n---\nAuthoritative body\n",
+      '---\ndescription: Runtime report\nargument-hint: "[--md] [base]"\ncodex-adapter: true\ndisable-model-invocation: true\n---\nAuthoritative body\n',
+    );
+    writeFileSync(
+      join(repo, "shared/commands/pair.md"),
+      '---\ndescription: "Pair: Claude drives"\nargument-hint: "[what to build | off]"\ndisable-model-invocation: true\n---\nBody\n',
     );
     syncSkills(repo);
     const adapter = readFileSync(
@@ -86,8 +90,14 @@ test("runtime markers generate adapters and propagate explicit invocation from s
       "utf8",
     );
     assert.ok(adapter.includes("~/.agents/shared/skills/report/SKILL.md"));
+    assert.ok(adapter.includes('argument-hint: "[--md] [base]"'));
     assert.ok(adapter.includes("disable-model-invocation: true"));
     assert.ok(!adapter.includes("Authoritative body"));
+    const pairAdapter = readFileSync(
+      join(repo, ".agents/skills/pair/SKILL.md"),
+      "utf8",
+    );
+    assert.ok(pairAdapter.includes('argument-hint: "[what to build | off]"'));
     assert.equal(
       readFileSync(
         join(repo, ".agents/skills/report/agents/openai.yaml"),
@@ -169,6 +179,7 @@ test("duplicates and invalid metadata fail before writing", () =>
       "description: [invalid]",
       "description: Report\ncodex-adapter: yes",
       'description: Report\ndisable-model-invocation: "true"',
+      'description: Report\nargument-hint: ""',
     ]) {
       writeFileSync(
         join(repo, "shared/commands/pair.md"),

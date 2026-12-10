@@ -2,6 +2,7 @@
 codex-adapter: true
 name: review-merge
 description: Pre-merge exhaustive review of the current branch against its base, fixes applied, then the heavy gate. Use only when the user types /review-merge or asks for the pre-merge review by that name.
+argument-hint: "[low|medium|high|xhigh]"
 ---
 
 # Review merge
