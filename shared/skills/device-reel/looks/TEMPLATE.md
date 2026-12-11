@@ -35,8 +35,8 @@ source. Give the style's origin in one line when it is someone else's.
 
 | Field        | What to give                                                |
 | ------------ | ----------------------------------------------------------- |
-| Screens      | how the pixels of a screen must compare with the capture    |
-| Tone mapping | the view transform the picture goes through                 |
+| Screens      | emission & glass reflection rule (pure black BSDF base, subtle specular, per-polarity emission) |
+| Tone mapping | the view transform and verified Blender look (e.g. `AgX` + `AgX - Medium High Contrast`) |
 
 ## Camera
 
