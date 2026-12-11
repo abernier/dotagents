@@ -166,14 +166,17 @@ recipe, with the manners of a guest on the user's machine:
   framing the target app in a naturally proportioned OS window (matched to the
   device's OS chrome over a harmonious understated wallpaper) instead of
   stretching it edge-to-edge across empty voids. Background windows should feel
-  organically lived-in — unaligned, varied in size, overlapping one another and
-  partially peeking out behind the foreground app or clipped at screen edges
-  (avoid neat symmetric grids; keep only the target app — and an optional small
-  floating picture-in-picture — in front). Never capture real private messaging
-  apps or personal accounts unless 100% of visible content is synthetic, open
-  any public web pages only in an isolated throwaway profile with clean tabs,
-  and verify zero leaked personal data or temp paths in both visible text and
-  `<input>`/`<textarea>` `placeholder`/`value` attributes.
+  organically lived-in — large, varied in size, stacked and overlapping each
+  other **underneath** the foreground app so only natural slices, corners, or
+  headers peek out or clip off screen edges (never arrange them in tidy side
+  columns or symmetric grids framing the app; keep only the target app — and an
+  optional small floating picture-in-picture — on top). Never capture real
+  private messaging apps or personal accounts unless 100% of visible content is
+  synthetic; open any public web pages only in an isolated throwaway profile
+  with clean tabs, always pull the latest current item when live public media or
+  feeds appear (never stale or dated titles), and verify zero leaked personal
+  data or temp paths in both visible text and `<input>`/`<textarea>`
+  `placeholder`/`value` attributes.
 
 Cut the footage into shots: `shots/<name>/edit/` holds the frames of each, and
 `cuts.json` lists them in film order.
