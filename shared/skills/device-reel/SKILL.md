@@ -359,19 +359,21 @@ entry has its author and licence, and the delivery matches the brief's
   brief and return to step 2. The storyboard gate is passed again before any
   render longer than a test frame.
 - **Record versions, full parameters, and review round-trips**: whenever a
-  film is logged in a gallery, handoff note, or release index, include the
-  date, main author(s)/contributors of the featured change, links to any
-  published social posts once live, and a copyable command or parameter block
-  with all creative and render settings (mode, device, theme, polarity,
-  look/backdrop, surface, lighting, camera move, resolution, fps, duration,
-  render engine/samples). Omit the `<details>` history block for clean
-  first-shot deliveries (1 version, no notable review round-trip); whenever
-  `>= 2` versions exist, keep an append-only `<details>` block listing every
-  published revision (`v1`, `v2`, ...) with timestamp, immutable asset link,
-  and the QA reviewer verdicts or owner critiques that drove each round-trip
-  (or a concise `<details>` review note when a 1-version film had a notable
-  pre-render QA fix or post-release critique, without duplicating its asset
-  link).
+  film is logged in a gallery, handoff note, or release index, keep a
+  collapsible `<details>` table of contents at the top when the host lacks a
+  native outline (such as GitHub Gist, using heading anchors that preserve `_`),
+  and on each entry include the date, main author(s)/contributors of the
+  featured change, links to any published social posts once live, and a
+  copyable command or parameter block with all creative and render settings
+  (mode, device, theme, polarity, look/backdrop, surface, lighting, camera
+  move, resolution, fps, duration, render engine/samples). Omit the `<details>`
+  history block for clean first-shot deliveries (1 version, no notable review
+  round-trip); whenever `>= 2` versions exist, keep an append-only `<details>`
+  block listing every published revision (`v1`, `v2`, ...) with timestamp,
+  immutable asset link, and the QA reviewer verdicts or owner critiques that
+  drove each round-trip (or a concise `<details>` review note when a 1-version
+  film had a notable pre-render QA fix or post-release critique, without
+  duplicating its asset link).
 
 ## An external scripts archive
 
