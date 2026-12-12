@@ -362,11 +362,13 @@ entry has its author and licence, and the delivery matches the brief's
   film is logged in a gallery, handoff note, or release index, keep a
   collapsible `<details>` table of contents at the top when the host lacks a
   native outline (such as GitHub Gist, using heading anchors that preserve `_`).
-  When distinguishing shipped vs pending entries, prefix headings with a
-  strictly monochrome Unicode status glyph (e.g. `✓` released / `☐` unreleased,
-  zero emoji — avoid `☑` which renders as a colored emoji on mobile) and use
-  GFM task-list items (`- [x]` / `- [ ]`) inside the TOC so native checkboxes
-  replace `<li>` bullets without a double-dot collision. On
+  When distinguishing shipped vs pending entries, mark only shipped headings
+  with a single release prefix (e.g. `🚀 ` on shipped headings, leaving
+  unreleased headings plain) and use GFM task-list items (`- [x]` / `- [ ]`)
+  inside the TOC so native checkboxes replace `<li>` bullets without a
+  double-dot collision — recomputing the TOC anchor slug whenever a heading
+  gains a prefix (GitHub strips leading symbols and turns the following space
+  into a leading `-`). On
   each entry include the date, main author(s)/contributors of the featured
   change, links to any published social posts once live, and a copyable command
   or parameter block with all creative and render settings (mode, device,
