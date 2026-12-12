@@ -256,11 +256,15 @@ Give each shot of the cut list its camera, within the look's lens and motion
 limits, and save it as `shots/<name>/shot.blend`: the scene, that shot's
 footage on the screens, frames 1 to the shot's length.
 
-**Close-up framing anchor**: even on tight UI-first macro push-ins (75–90% UI),
-keep at least one hardware bezel edge/corner, a thin strip of studio backdrop
-(~8–12%), and OS chrome anchored in frame across every shot (verify projected
-screen corners via `world_to_camera_view` or test stills) so close-ups never
-collapse into raw frameless 2D crops.
+**UI-first framing & close-up anchor**, per shot: **the star is the app/UI/feature,
+not the device or room** — frame close enough that the active UI fills ~75–90% of
+the frame and every control, text line, popover, or code block reads effortlessly
+even on a mobile feed. Never pull back to show the full chassis, all four bezel
+edges, stand, or large walls if it shrinks the UI — AND at the same time, even on
+the tightest macro push-ins, keep at least one hardware bezel edge/corner, a thin
+strip of studio backdrop (~8–12%), and OS chrome anchored in frame across every
+shot (verify projected screen corners via `world_to_camera_view` or test stills)
+so close-ups never collapse into raw frameless 2D crops.
 
 **Pre-render critique & legibility check**, per shot: before launching a full
 multi-frame render, render 1–2 representative hero frames at full (or 50%+)
