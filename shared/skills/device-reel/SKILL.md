@@ -195,10 +195,14 @@ Give each shot of the cut list its camera, within the look's lens and motion
 limits, and save it as `shots/<name>/shot.blend`: the scene, that shot's
 footage on the screens, frames 1 to the shot's length.
 
-**Legibility check**, per shot: render one frame of the action at 50% of the
-delivery resolution and look at it. The action of the shot reads at the size
-it has in frame: the control being clicked, the text being typed, the code
-being scanned. Reframe until it does.
+**Legibility & UI-first framing check**, per shot: render one frame of the action
+at 50% of the delivery resolution and look at it. **The star is the app/UI/feature,
+not the device or room** — frame close enough that the active UI fills ~75–90% of
+the frame and every control, text line, popover, or code block reads effortlessly
+even on a mobile feed. One bezel edge/corner plus a thin sliver of OS chrome and
+studio backdrop is enough 3D context; never pull back to show the full chassis,
+all four bezel edges, stand, or large walls if it shrinks the UI. Reframe tighter
+until the feature commands the frame.
 
 Done when every shot has a saved `shot.blend` and a 50% test frame that
 passes the legibility check.
