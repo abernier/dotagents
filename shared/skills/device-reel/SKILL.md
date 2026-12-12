@@ -360,13 +360,13 @@ entry has its author and licence, and the delivery matches the brief's
   render longer than a test frame.
 - **Record versions, full parameters, and review round-trips**: whenever a
   film is logged in a gallery, handoff note, or release index, include the
-  date, a copyable command or parameter block with all creative and render
-  settings (mode, device, theme, polarity, look/backdrop, surface, lighting,
-  camera move, resolution, fps, duration, render engine/samples), and an
-  append-only `<details>` history block keeping every published revision
-  (`v1`, `v2`, ...) with timestamp, immutable asset link, and the QA reviewer
-  verdicts or owner critiques that drove each round-trip so the reason behind
-  every iteration stays legible.
+  date, links to any published social posts once live, a copyable command or
+  parameter block with all creative and render settings (mode, device, theme,
+  polarity, look/backdrop, surface, lighting, camera move, resolution, fps,
+  duration, render engine/samples), and an append-only `<details>` history
+  block keeping every published revision (`v1`, `v2`, ...) with timestamp,
+  immutable asset link, and the QA reviewer verdicts or owner critiques that
+  drove each round-trip so the reason behind every iteration stays legible.
 
 ## An external scripts archive
 
