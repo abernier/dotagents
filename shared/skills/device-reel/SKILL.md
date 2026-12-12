@@ -368,10 +368,12 @@ entry has its author and licence, and the delivery matches the brief's
   inside the TOC so native checkboxes replace `<li>` bullets without a
   double-dot collision — recomputing the TOC anchor slug whenever a heading
   gains a prefix (GitHub strips leading symbols and turns the following space
-  into a leading `-`). On
-  each entry include the date, main author(s)/contributors of the featured
-  change, links to any published social posts once live, and a copyable command
-  or parameter block with all creative and render settings (mode, device,
+  into a leading `-`). On each entry include the date, main
+  author(s)/contributors of the featured change, links to any published social
+  posts once live, the concise beat-by-beat scenario prompt used to drive the
+  film (what was understood from the source change and scripted across shots),
+  and a copyable command or parameter block with all creative and render
+  settings (mode, device,
   theme, polarity, look/backdrop, surface, lighting, camera move, resolution,
   fps, duration, render engine/samples). Omit the `<details>` history block for
   clean first-shot deliveries (1 version, no notable review round-trip);
