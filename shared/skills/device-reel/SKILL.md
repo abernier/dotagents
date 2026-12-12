@@ -168,8 +168,11 @@ recipe, with the manners of a guest on the user's machine:
   it edge-to-edge across empty voids or dropping OS chrome to hide it.
   - **On the host OS** (e.g. macOS when capturing on a Mac): NEVER hand-draw or
     invent Docks, menu bars, app icons, OS widgets, or fake desktop apps in
-    HTML/CSS/SVG. Capture real OS chrome, real system app icons (e.g. `.icns`),
-    real wallpapers, and real background apps directly from the host machine.
+    HTML/CSS/SVG. Capture real OS chrome, extract real app icons directly from
+    installed system/app bundles (e.g. `sips -s format png -z 256 256 *.icns`
+    on macOS) and real wallpapers from system desktop pictures, and capture
+    real background apps or isolated public browser windows (dismissing any
+    consent or watch-history interstitials before snapshotting).
   - **On non-host OSes** (e.g. Windows, Linux, iPadOS, or Android when
     rendering from macOS): do not drop OS chrome to go fullscreen — use
     authentic OS reference captures, sprites, and official app icons instead of
@@ -252,6 +255,12 @@ blacks (`p1 <= 20`, dark-UI screen median `Y <= 48`) and sculpted bright walls
 Give each shot of the cut list its camera, within the look's lens and motion
 limits, and save it as `shots/<name>/shot.blend`: the scene, that shot's
 footage on the screens, frames 1 to the shot's length.
+
+**Close-up framing anchor**: even on tight UI-first macro push-ins (75–90% UI),
+keep at least one hardware bezel edge/corner, a thin strip of studio backdrop
+(~8–12%), and OS chrome anchored in frame across every shot (verify projected
+screen corners via `world_to_camera_view` or test stills) so close-ups never
+collapse into raw frameless 2D crops.
 
 **Pre-render critique & legibility check**, per shot: before launching a full
 multi-frame render, render 1–2 representative hero frames at full (or 50%+)
