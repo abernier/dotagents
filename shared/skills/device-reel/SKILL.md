@@ -363,9 +363,10 @@ entry has its author and licence, and the delivery matches the brief's
   collapsible `<details>` table of contents at the top when the host lacks a
   native outline (such as GitHub Gist, using heading anchors that preserve `_`).
   When distinguishing shipped vs pending entries, prefix headings with a
-  monochrome Unicode status glyph (e.g. `●` released / `○` unreleased, zero
-  emoji) and use GFM task-list items (`- [x]` / `- [ ]`) inside the TOC so
-  native checkboxes replace `<li>` bullets without a double-dot collision. On
+  strictly monochrome Unicode status glyph (e.g. `✓` released / `☐` unreleased,
+  zero emoji — avoid `☑` which renders as a colored emoji on mobile) and use
+  GFM task-list items (`- [x]` / `- [ ]`) inside the TOC so native checkboxes
+  replace `<li>` bullets without a double-dot collision. On
   each entry include the date, main author(s)/contributors of the featured
   change, links to any published social posts once live, and a copyable command
   or parameter block with all creative and render settings (mode, device,
