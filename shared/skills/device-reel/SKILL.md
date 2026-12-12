@@ -155,6 +155,40 @@ recipe, with the manners of a guest on the user's machine:
   sidebar, navigation, lists, conversation history and replies. Seed realistic
   data and responses; never leave stub/echo outputs (`Echo: ...`), bare empty
   shells, or placeholder text on screen.
+- **Match logical display resolution to the physical device** rather than
+  stretching a tiny viewport across a large monitor (typical logical desktops:
+  `3440×1440` or `2560×1080` @2x on 34–40" 21:9 ultrawides, `5120×1440` on 49"
+  32:9, `3008×1692` @2x on 32" 6K, `2560×1440` @2x on 27" 5K, `1728×1117` @2x
+  on 16" laptops, `1440–1536×900–960` @2x on 13–14" laptops, `1376×1032` or
+  `1480×924` @2x on tablets). Rely on closer camera framing for detail
+  legibility rather than inflating UI scale artificially.
+- **Lived-in windowed desktop & authentic OS chrome (never hand-drawn or invented):**
+  prefer framing the target app in a naturally proportioned OS window (matched
+  to the device's OS chrome over an authentic wallpaper) instead of stretching
+  it edge-to-edge across empty voids or dropping OS chrome to hide it.
+  - **On the host OS** (e.g. macOS when capturing on a Mac): NEVER hand-draw or
+    invent Docks, menu bars, app icons, OS widgets, or fake desktop apps in
+    HTML/CSS/SVG. Capture real OS chrome, extract real app icons directly from
+    installed system/app bundles (e.g. `sips -s format png -z 256 256 *.icns`
+    on macOS) and real wallpapers from system desktop pictures, and capture
+    real background apps or isolated public browser windows (dismissing any
+    consent or watch-history interstitials before snapshotting).
+  - **On non-host OSes** (e.g. Windows, Linux, iPadOS, or Android when
+    rendering from macOS): do not drop OS chrome to go fullscreen — use
+    authentic OS reference captures, sprites, and official app icons instead of
+    rough hand-drawn SVG approximations.
+  - Background windows should feel organically lived-in — large, varied in
+    size, stacked and overlapping each other **underneath** the foreground app
+    so only natural slices, corners, or headers peek out or clip off screen
+    edges (never arrange them in tidy side columns or symmetric grids framing
+    the app; keep only the target app — and an optional small floating
+    picture-in-picture — on top). Never capture real private messaging apps or
+    personal accounts unless 100% of visible content is replaced/synthetic;
+    open any public web pages only in an isolated throwaway profile with clean
+    tabs, always pull the latest current item when live public media or feeds
+    appear (never stale or dated titles), and verify zero leaked personal data
+    or temp paths in both visible text and `<input>`/`<textarea>`
+    `placeholder`/`value` attributes.
 
 Cut the footage into shots: `shots/<name>/edit/` holds the frames of each, and
 `cuts.json` lists them in film order.
@@ -185,9 +219,36 @@ and in the brief's colours, the look's studio and light, each screen showing
 its footage. Collect the author and licence of every third-party asset into
 the brief's `credits` as it comes in.
 
+- **Polarity contrast & non-white bright rooms:** pair bright studios with dark
+  UI themes and dark/moody studios with light UI themes so the screen pops.
+  Never render a bright studio as a sterile blown-out white void — give walls
+  mid-light architectural colour (`Y ~ 145–195`), tactile surface texture, and
+  directional light-and-shadow modelling (`<= 2%` of pixels above `230/255`),
+  converting sRGB hex colours to linear before feeding shaders.
+- **Screen shader & EEVEE stability:** set the screen `Principled BSDF`
+  `Base Color` to pure black `(0, 0, 0, 1)` (never wire the screen texture into
+  `Base Color` — displays emit light through dark glass rather than scattering
+  studio lights diffusely), keep reflections subtle (`Roughness ~ 0.14–0.22`,
+  `Specular IOR Level ~ 0.04–0.06`, `Coat Weight <= 0.04`), hide opaque or
+  overly reflective glass overlay meshes, keep ambient world strength restrained
+  (`<= 0.18`), and angle key lights off or behind the screen normal. In EEVEE,
+  disable screen-space raytracing (`use_raytracing = False`,
+  `use_shadow_jitter_viewport = False`) and use deterministic direct area lights
+  with `taa_render_samples >= 64` to avoid temporal edge flicker.
+- **Tone mapping & per-polarity calibration:** verify that the chosen
+  `view_settings.look` exists in the installed Blender version instead of
+  silently swallowing `TypeError` (in Blender 5.x, `"AgX - Medium Contrast"`
+  does not exist and falls back to flat washed-out `"None"` — use
+  `"AgX - Medium High Contrast"`, `"AgX - High Contrast"`, or `"AgX - Punchy"`).
+  Calibrate emission and exposure to the UI theme without favouring one
+  polarity (`Emission Strength ~ 1.0–1.05` for dark UI; `~ 0.78–0.86` with
+  `exposure <= 0` for bright light UI).
+
 Done when a test frame of each device shows its screen upright, unmirrored
-and filling the glass, and a pixel sampled on a white area of the interface
-matches the look's colour rule.
+and filling the glass, a pixel sampled on a white area of the interface
+matches the look's colour rule, and quantitative luminance checks confirm crisp
+blacks (`p1 <= 20`, dark-UI screen median `Y <= 48`) and sculpted bright walls
+(`<= 2%` above `230/255`).
 
 ### 6. Shots
 
@@ -195,17 +256,26 @@ Give each shot of the cut list its camera, within the look's lens and motion
 limits, and save it as `shots/<name>/shot.blend`: the scene, that shot's
 footage on the screens, frames 1 to the shot's length.
 
-**Legibility & UI-first framing check**, per shot: render one frame of the action
-at 50% of the delivery resolution and look at it. **The star is the app/UI/feature,
+**UI-first framing & close-up anchor**, per shot: **the star is the app/UI/feature,
 not the device or room** — frame close enough that the active UI fills ~75–90% of
 the frame and every control, text line, popover, or code block reads effortlessly
-even on a mobile feed. One bezel edge/corner plus a thin sliver of OS chrome and
-studio backdrop is enough 3D context; never pull back to show the full chassis,
-all four bezel edges, stand, or large walls if it shrinks the UI. Reframe tighter
-until the feature commands the frame.
+even on a mobile feed. Never pull back to show the full chassis, all four bezel
+edges, stand, or large walls if it shrinks the UI — AND at the same time, even on
+the tightest macro push-ins, keep at least one hardware bezel edge/corner, a thin
+strip of studio backdrop (~8–12%), and OS chrome anchored in frame across every
+shot (verify projected screen corners via `world_to_camera_view` or test stills)
+so close-ups never collapse into raw frameless 2D crops.
 
-Done when every shot has a saved `shot.blend` and a 50% test frame that
-passes the legibility check.
+**Pre-render critique & legibility check**, per shot: before launching a full
+multi-frame render, render 1–2 representative hero frames at full (or 50%+)
+delivery resolution and inspect them both visually and quantitatively. Confirm
+the action reads cleanly at frame size (controls clicked, text typed, code
+scanned), screen-vs-room contrast holds with zero glare veil or whiteout, and
+no UI text or paths leak. Reframe or adjust lighting until every test still
+passes.
+
+Done when every shot has a saved `shot.blend` and a test frame that passes the
+legibility and contrast checks.
 
 ### 7. Animatic
 
@@ -260,12 +330,20 @@ direct 2D delivery (without Blender), pass `--stage edit` (with optional
 `--size`, `--pad`, `--bg`) and inspect `reel-contact-sheet --stage edit --out sheet.jpg`.
 
 Look at the sheet: each row is a shot, and the last tile of a row with the
-first tile of the next are the two sides of a cut. Then deliver the film's
-path with its length, the credits, and the real-vs-reproduced table.
+first tile of the next are the two sides of a cut. Then inspect **at least two
+full-resolution frames extracted directly from `<output>.mp4`** (tiny contact
+sheet tiles hide milky blacks, glare bands, and soft text) both visually and
+quantitatively (black floor `p1 <= 20`, dark-UI screen median `Y <= 48`, bright
+studio walls sculpted in `Y ~ 145–195` with `<= 2%` above `230/255`). Reject
+visibly fake or hand-drawn OS chrome (cartoonish Dock/taskbar icons, invented
+system widgets, or mock desktop apps on a host OS where real capture is
+available; authentic cross-OS reference assets pass). Deliver
+the film's path with its length, the credits, and the real-vs-reproduced table.
 
 Done when the film exists, you have looked at every row and every cut of the
-sheet, each `credits` entry has its author and licence, and the delivery
-matches the brief's `delivery`.
+sheet plus full-resolution frames extracted from the final MP4, each `credits`
+entry has its author and licence, and the delivery matches the brief's
+`delivery`.
 
 ## Corrections
 
