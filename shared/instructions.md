@@ -26,6 +26,14 @@ source of truth that drifts, in the one file loaded on every task. What belongs
 here is what a skill cannot know about how I work; who I am and what is true of
 this machine belong in my local instructions.
 
+**Capitalize durable feedback upstream in the same turn.** Whenever a
+correction, preference, or workflow rule turns out to be durable — not a
+one-off fix — do not stop at updating local memory or notes and wait to be
+reminded. Decide its single canonical home (shared skill if generic across
+projects, project skill or repo code if project-specific), open the PR from a
+clean branch or worktree in the same turn, and report it — or state in one
+line why it stays local-only.
+
 ## Working with me
 
 When reporting information to me, be extremely concise and sacrifice grammar for
