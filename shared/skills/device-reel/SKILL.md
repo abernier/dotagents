@@ -162,21 +162,30 @@ recipe, with the manners of a guest on the user's machine:
   on 16" laptops, `1440–1536×900–960` @2x on 13–14" laptops, `1376×1032` or
   `1480×924` @2x on tablets). Rely on closer camera framing for detail
   legibility rather than inflating UI scale artificially.
-- **Lived-in windowed desktop on large/ultrawide displays (`27"`+):** prefer
-  framing the target app in a naturally proportioned OS window (matched to the
-  device's OS chrome over a harmonious understated wallpaper) instead of
-  stretching it edge-to-edge across empty voids. Background windows should feel
-  organically lived-in — large, varied in size, stacked and overlapping each
-  other **underneath** the foreground app so only natural slices, corners, or
-  headers peek out or clip off screen edges (never arrange them in tidy side
-  columns or symmetric grids framing the app; keep only the target app — and an
-  optional small floating picture-in-picture — on top). Never capture real
-  private messaging apps or personal accounts unless 100% of visible content is
-  synthetic; open any public web pages only in an isolated throwaway profile
-  with clean tabs, always pull the latest current item when live public media or
-  feeds appear (never stale or dated titles), and verify zero leaked personal
-  data or temp paths in both visible text and `<input>`/`<textarea>`
-  `placeholder`/`value` attributes.
+- **Lived-in windowed desktop & authentic OS chrome (never hand-drawn or invented):**
+  prefer framing the target app in a naturally proportioned OS window (matched
+  to the device's OS chrome over an authentic wallpaper) instead of stretching
+  it edge-to-edge across empty voids or dropping OS chrome to hide it.
+  - **On the host OS** (e.g. macOS when capturing on a Mac): NEVER hand-draw or
+    invent Docks, menu bars, app icons, OS widgets, or fake desktop apps in
+    HTML/CSS/SVG. Capture real OS chrome, real system app icons (e.g. `.icns`),
+    real wallpapers, and real background apps directly from the host machine.
+  - **On non-host OSes** (e.g. Windows, Linux, iPadOS, or Android when
+    rendering from macOS): do not drop OS chrome to go fullscreen — use
+    authentic OS reference captures, sprites, and official app icons instead of
+    rough hand-drawn SVG approximations.
+  - Background windows should feel organically lived-in — large, varied in
+    size, stacked and overlapping each other **underneath** the foreground app
+    so only natural slices, corners, or headers peek out or clip off screen
+    edges (never arrange them in tidy side columns or symmetric grids framing
+    the app; keep only the target app — and an optional small floating
+    picture-in-picture — on top). Never capture real private messaging apps or
+    personal accounts unless 100% of visible content is replaced/synthetic;
+    open any public web pages only in an isolated throwaway profile with clean
+    tabs, always pull the latest current item when live public media or feeds
+    appear (never stale or dated titles), and verify zero leaked personal data
+    or temp paths in both visible text and `<input>`/`<textarea>`
+    `placeholder`/`value` attributes.
 
 Cut the footage into shots: `shots/<name>/edit/` holds the frames of each, and
 `cuts.json` lists them in film order.
@@ -312,7 +321,10 @@ first tile of the next are the two sides of a cut. Then inspect **at least two
 full-resolution frames extracted directly from `<output>.mp4`** (tiny contact
 sheet tiles hide milky blacks, glare bands, and soft text) both visually and
 quantitatively (black floor `p1 <= 20`, dark-UI screen median `Y <= 48`, bright
-studio walls sculpted in `Y ~ 145–195` with `<= 2%` above `230/255`). Deliver
+studio walls sculpted in `Y ~ 145–195` with `<= 2%` above `230/255`). Reject
+visibly fake or hand-drawn OS chrome (cartoonish Dock/taskbar icons, invented
+system widgets, or mock desktop apps on a host OS where real capture is
+available; authentic cross-OS reference assets pass). Deliver
 the film's path with its length, the credits, and the real-vs-reproduced table.
 
 Done when the film exists, you have looked at every row and every cut of the
