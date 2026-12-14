@@ -373,10 +373,9 @@ entry has its author and licence, and the delivery matches the brief's
   beat-by-beat scenario prompt used to drive the film, and all creative/render
   settings (mode, device, theme, polarity, look/backdrop, surface, lighting,
   camera move, resolution, fps, duration, render engine/samples) in a compact
-  2-column Markdown table (`| Parameter | Value |`) followed by a compact
-  `<sub>\`<full command>\`</sub>` caption line holding the complete invocation
-  so mobile feeds never scroll horizontally while keeping the full command
-  copyable. Omit the `<details>` history
+  2-column Markdown table (`| Parameter | Value |`) followed directly by a
+  fenced `bash` code block holding the complete invocation (giving a 1-click
+  copy button while keeping the parameters scannable in the table above). Omit the `<details>` history
   block for clean first-shot deliveries (1 version, no notable review
   round-trip); whenever `>= 2` versions exist, keep an append-only `<details>`
   block listing every published revision (`v1`, `v2`, ...) with timestamp,
