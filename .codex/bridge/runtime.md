@@ -35,8 +35,9 @@ mechanisms. In Codex, use the enabled browser/computer-use tools. Inspect the
 repository's actual dev-server command, run it through the available terminal,
 and open its URL in the Codex browser. A Claude launch configuration may be read
 as a command reference; do not create one just to satisfy a runtime Codex lacks.
-Keep the shared Chrome for Testing, headed/background, and keychain preferences
-when a separate scripted browser is supported by the active tool's rules.
+Keep the shared Chrome for Testing, headless/non-focus-stealing, and keychain
+preferences when a separate scripted browser is supported by the active tool's
+rules.
 
 ## Scripts and dependencies
 
