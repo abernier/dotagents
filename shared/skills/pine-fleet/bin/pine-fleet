@@ -1,0 +1,700 @@
+#!/usr/bin/env node
+// pine-fleet: check and update Pine across your Tailscale fleet (macOS + Android).
+//
+// Usage:
+//   pine-fleet status [--version <tag>] [--only <a,b>] [--repo <owner/repo>]
+//   pine-fleet update [tag] [--only <a,b>] [--include-self] [--force]
+//                           [--reinstall-android] [--dry-run] [--repo <owner/repo>]
+//
+// Discovers macOS and Android devices dynamically from `tailscale status --json`,
+// downloads release assets once from GitHub Releases (`gh`), updates remote Macs
+// over SSH (`ditto` + swap `/Applications/Pine.app` + relaunch), and updates
+// Android phones via `adb-tailnet` + `adb install -r`.
+
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const DEFAULT_REPO = process.env.PINE_FLEET_REPO || "pmndre/pine";
+const ANDROID_PACKAGE = "dev.pmndre.pine";
+const MAC_APP_PATH = "/Applications/Pine.app";
+const MAC_PLIST_PATH = `${MAC_APP_PATH}/Contents/Info.plist`;
+const CACHE_ROOT = path.join(
+  process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"),
+  "pine-fleet",
+);
+
+function usage(exitCode = 0) {
+  const out = exitCode === 0 ? process.stdout : process.stderr;
+  out.write(`Usage:
+  pine-fleet status [--version <tag>] [--only <a,b>] [--repo <owner/repo>]
+  pine-fleet update [tag] [--only <a,b>] [--include-self] [--force]
+                          [--reinstall-android] [--dry-run] [--repo <owner/repo>]
+
+Options:
+  --version <tag>       Target release tag (default: latest release on GitHub)
+  --only <a,b>          Comma-separated device short names to include
+  --include-self        Also update the local Mac (skipped by default)
+  --force               Reinstall even if already on target version
+  --reinstall-android   Uninstall Android app first on signature mismatch (wipes data)
+  --dry-run             Show planned actions without modifying any device
+  --repo <owner/repo>   GitHub repo (default: ${DEFAULT_REPO})
+  -h, --help            Show this help
+`);
+  process.exit(exitCode);
+}
+
+function die(msg, code = 1) {
+  process.stderr.write(`pine-fleet: ${msg}\n`);
+  process.exit(code);
+}
+
+function run(cmd, args, opts = {}) {
+  const res = spawnSync(cmd, args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: opts.timeout ?? 120_000,
+    ...opts,
+  });
+  return {
+    ok: res.status === 0,
+    status: res.status ?? 1,
+    stdout: (res.stdout || "").trim(),
+    stderr: (res.stderr || "").trim(),
+    error: res.error,
+  };
+}
+
+function findBin(candidates) {
+  for (const c of candidates) {
+    if (c.includes("/")) {
+      if (fs.existsSync(c)) return c;
+    } else {
+      const r = run("which", [c], { timeout: 5_000 });
+      if (r.ok && r.stdout) return r.stdout.split("\n")[0].trim();
+    }
+  }
+  return null;
+}
+
+const TAILSCALE_BIN =
+  process.env.PINE_FLEET_TAILSCALE ||
+  findBin([
+    "tailscale",
+    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+  ]);
+const GH_BIN = process.env.PINE_FLEET_GH || findBin(["gh"]);
+const ADB_BIN = process.env.PINE_FLEET_ADB || findBin(["adb"]);
+const ADB_TAILNET_BIN =
+  process.env.PINE_FLEET_ADB_TAILNET ||
+  findBin(["adb-tailnet", path.join(os.homedir(), ".local/bin/adb-tailnet")]);
+
+function parseArgs(argv) {
+  const opts = {
+    command: null,
+    version: null,
+    only: null,
+    includeSelf: false,
+    force: false,
+    reinstallAndroid: false,
+    dryRun: false,
+    repo: DEFAULT_REPO,
+  };
+
+  const pos = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "-h" || a === "--help" || a === "help") usage(0);
+    else if (a === "--version" || a === "-v") {
+      opts.version = argv[++i] || die(`${a} requires a value`, 2);
+    } else if (a === "--only") {
+      const raw = argv[++i] || die("--only requires a comma-separated list", 2);
+      opts.only = new Set(
+        raw
+          .split(",")
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean),
+      );
+    } else if (a === "--include-self") opts.includeSelf = true;
+    else if (a === "--force") opts.force = true;
+    else if (a === "--reinstall-android") opts.reinstallAndroid = true;
+    else if (a === "--dry-run") opts.dryRun = true;
+    else if (a === "--repo") {
+      opts.repo = argv[++i] || die("--repo requires owner/repo", 2);
+    } else if (a.startsWith("-")) {
+      die(`unknown option: ${a}`, 2);
+    } else {
+      pos.push(a);
+    }
+  }
+
+  opts.command = pos[0] || "status";
+  if (opts.command !== "status" && opts.command !== "update") {
+    die(`unknown command: ${opts.command}`, 2);
+  }
+  if (pos[1]) {
+    if (opts.version) die(`unexpected argument: ${pos[1]}`, 2);
+    opts.version = pos[1];
+  }
+  if (pos.length > 2) die(`unexpected argument: ${pos[2]}`, 2);
+  return opts;
+}
+
+function normalizeTag(raw) {
+  const cleaned = raw.trim();
+  const tag = cleaned.startsWith("v") ? cleaned : `v${cleaned}`;
+  const version = tag.slice(1);
+  return { tag, version };
+}
+
+function resolveRelease(repo, requestedVersion) {
+  if (!GH_BIN) die("gh CLI not found on PATH");
+  const args = ["release", "view"];
+  if (requestedVersion) args.push(normalizeTag(requestedVersion).tag);
+  args.push("-R", repo, "--json", "tagName,assets");
+  const r = run(GH_BIN, args, { timeout: 30_000 });
+  if (!r.ok) {
+    die(`failed to query GitHub release (${repo}): ${r.stderr || r.stdout}`);
+  }
+  const data = JSON.parse(r.stdout);
+  const { tag, version } = normalizeTag(data.tagName);
+  const assets = new Set((data.assets || []).map((a) => a.name));
+  return { tag, version, assets };
+}
+
+function discoverFleet(onlyFilter) {
+  if (!TAILSCALE_BIN) die("tailscale CLI not found");
+  const r = run(TAILSCALE_BIN, ["status", "--json"], { timeout: 15_000 });
+  if (!r.ok) die(`tailscale status failed: ${r.stderr || r.stdout}`);
+  const data = JSON.parse(r.stdout);
+
+  const devices = [];
+  const addNode = (node, isSelf) => {
+    if (!node || !node.DNSName) return;
+    const osName = (node.OS || "").toLowerCase();
+    if (osName !== "macos" && osName !== "android") return;
+    const dns = node.DNSName.replace(/\.$/, "");
+    const name = dns.split(".")[0];
+    const ipv4 = (node.TailscaleIPs || []).find((ip) => !ip.includes(":")) || "";
+    devices.push({
+      name,
+      hostName: node.HostName || name,
+      dns,
+      ipv4,
+      os: osName,
+      isSelf,
+      online: isSelf ? true : Boolean(node.Online),
+    });
+  };
+
+  addNode(data.Self, true);
+  for (const peer of Object.values(data.Peer || {})) {
+    addNode(peer, false);
+  }
+
+  devices.sort((a, b) => {
+    if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;
+    if (a.os !== b.os) return a.os === "macos" ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+
+  if (!onlyFilter) return devices;
+  const filtered = devices.filter(
+    (d) =>
+      onlyFilter.has(d.name.toLowerCase()) ||
+      onlyFilter.has(d.dns.toLowerCase()) ||
+      onlyFilter.has(d.hostName.toLowerCase()),
+  );
+  if (filtered.length === 0) {
+    const known = devices.map((d) => d.name).join(", ");
+    die(`--only matched no devices (available: ${known || "none"})`);
+  }
+  return filtered;
+}
+
+function mapMacArch(unameM) {
+  const m = (unameM || "").trim();
+  if (m === "arm64" || m === "aarch64") return "arm64";
+  if (m === "x86_64" || m === "amd64") return "x64";
+  return null;
+}
+
+function getLocalMacInfo() {
+  const arch = mapMacArch(os.arch() === "arm64" ? "arm64" : os.arch());
+  if (!fs.existsSync(MAC_PLIST_PATH)) {
+    return { installed: null, arch, reachable: true, detail: "not installed" };
+  }
+  const r = run("/usr/libexec/PlistBuddy", [
+    "-c",
+    "Print :CFBundleShortVersionString",
+    MAC_PLIST_PATH,
+  ]);
+  return {
+    installed: r.ok ? r.stdout : null,
+    arch,
+    reachable: true,
+    detail: r.ok ? "" : r.stderr || "plist read failed",
+  };
+}
+
+function getRemoteMacInfo(dev) {
+  if (!dev.online) {
+    return { installed: null, arch: null, reachable: false, detail: "offline" };
+  }
+  const cmd = `uname -m; if [ -f '${MAC_PLIST_PATH}' ]; then /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' '${MAC_PLIST_PATH}'; else echo '__NONE__'; fi`;
+  const r = run(
+    "ssh",
+    [
+      "-o",
+      "ConnectTimeout=6",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "StrictHostKeyChecking=accept-new",
+      dev.dns,
+      cmd,
+    ],
+    { timeout: 15_000 },
+  );
+  if (!r.ok) {
+    return {
+      installed: null,
+      arch: null,
+      reachable: false,
+      detail: `ssh error: ${(r.stderr || r.stdout).split("\n")[0]}`,
+    };
+  }
+  const lines = r.stdout.split("\n").map((l) => l.trim());
+  const arch = mapMacArch(lines[0]);
+  const ver = lines[1] && lines[1] !== "__NONE__" ? lines[1] : null;
+  return {
+    installed: ver,
+    arch,
+    reachable: true,
+    detail: ver ? "" : "not installed",
+  };
+}
+
+function parseAdbDevices() {
+  if (!ADB_BIN) return [];
+  const r = run(ADB_BIN, ["devices", "-l"], { timeout: 10_000 });
+  if (!r.ok) return [];
+  const list = [];
+  for (const line of r.stdout.split("\n").slice(1)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split(/\s+/);
+    if (parts.length < 2) continue;
+    const serial = parts[0];
+    const state = parts[1];
+    const modelMatch = trimmed.match(/\bmodel:(\S+)/);
+    list.push({
+      serial,
+      state,
+      model: modelMatch ? modelMatch[1].replace(/_/g, " ").toLowerCase() : "",
+    });
+  }
+  return list;
+}
+
+function connectAndroid(dev, existingAdb) {
+  if (!ADB_BIN) return { serial: null, detail: "adb not found" };
+  if (!dev.online) return { serial: null, detail: "offline" };
+
+  // Prefer already-connected Tailscale serial for this IPv4.
+  if (dev.ipv4) {
+    const hit = existingAdb.find(
+      (d) => d.state === "device" && d.serial.startsWith(`${dev.ipv4}:`),
+    );
+    if (hit) return { serial: hit.serial, detail: "" };
+  }
+
+  // Try adb-tailnet connect <short-name>.
+  if (ADB_TAILNET_BIN) {
+    const r = run(ADB_TAILNET_BIN, ["connect", dev.name], { timeout: 30_000 });
+    if (r.ok && r.stdout) {
+      return { serial: r.stdout.split("\n").pop().trim(), detail: "" };
+    }
+    const errMsg = (r.stderr || r.stdout).split("\n")[0];
+    // Fallback to matching USB device if connected via cable.
+    const normalizedHost = dev.hostName.toLowerCase();
+    const usbHit = existingAdb.find(
+      (d) =>
+        d.state === "device" &&
+        !d.serial.includes(":") &&
+        d.model &&
+        (d.model === normalizedHost ||
+          d.model.replace(/\s+/g, "-") === dev.name.toLowerCase()),
+    );
+    if (usbHit) return { serial: usbHit.serial, detail: "usb" };
+    return {
+      serial: null,
+      detail: errMsg || "adb-tailnet connect failed",
+    };
+  }
+
+  return { serial: null, detail: "adb-tailnet not found" };
+}
+
+function getAndroidVersion(serial) {
+  const r = run(
+    ADB_BIN,
+    ["-s", serial, "shell", "dumpsys", "package", ANDROID_PACKAGE],
+    { timeout: 15_000 },
+  );
+  if (!r.ok) return { installed: null, code: null, detail: r.stderr };
+  const verMatch = r.stdout.match(/versionName=(\S+)/);
+  const codeMatch = r.stdout.match(/versionCode=(\d+)/);
+  if (!verMatch) return { installed: null, code: null, detail: "not installed" };
+  return {
+    installed: verMatch[1],
+    code: codeMatch ? codeMatch[1] : null,
+    detail: "",
+  };
+}
+
+function getAndroidInfo(dev, existingAdb) {
+  const conn = connectAndroid(dev, existingAdb);
+  if (!conn.serial) {
+    return {
+      installed: null,
+      serial: null,
+      reachable: false,
+      detail: conn.detail,
+    };
+  }
+  const v = getAndroidVersion(conn.serial);
+  return {
+    installed: v.installed,
+    serial: conn.serial,
+    reachable: true,
+    detail: v.detail || conn.detail,
+  };
+}
+
+function ensureAsset(repo, tag, assetName, availableAssets) {
+  if (!availableAssets.has(assetName)) {
+    die(`release ${tag} does not contain asset ${assetName}`);
+  }
+  const dir = path.join(CACHE_ROOT, tag);
+  fs.mkdirSync(dir, { recursive: true });
+  const target = path.join(dir, assetName);
+  if (fs.existsSync(target) && fs.statSync(target).size > 0) {
+    return target;
+  }
+  process.stderr.write(`Downloading ${assetName} (${tag})...\n`);
+  const r = run(
+    GH_BIN,
+    [
+      "release",
+      "download",
+      tag,
+      "-R",
+      repo,
+      "-p",
+      assetName,
+      "-D",
+      dir,
+      "--clobber",
+    ],
+    { timeout: 300_000 },
+  );
+  if (!r.ok || !fs.existsSync(target)) {
+    die(`failed to download ${assetName}: ${r.stderr || r.stdout}`);
+  }
+  return target;
+}
+
+function macInstallScript(remoteZipPath) {
+  // Single self-contained POSIX shell snippet for macOS swap + relaunch.
+  return `
+set -euo pipefail
+ZIP=${JSON.stringify(remoteZipPath)}
+TMP="$(mktemp -d /tmp/pine-fleet.XXXXXX)"
+trap 'rm -rf "$TMP" "$ZIP"' EXIT
+ditto -x -k "$ZIP" "$TMP"
+NEW_APP="$(find "$TMP" -maxdepth 2 -name 'Pine.app' -type d | head -n 1)"
+if [ -z "$NEW_APP" ]; then
+  echo "Pine.app not found inside zip" >&2
+  exit 1
+fi
+osascript -e 'tell application "Pine" to quit' 2>/dev/null || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  pgrep -x Pine >/dev/null 2>&1 || break
+  sleep 0.5
+done
+pkill -x Pine 2>/dev/null || true
+sleep 0.5
+rm -rf /Applications/Pine.app.old
+if [ -d /Applications/Pine.app ]; then
+  mv /Applications/Pine.app /Applications/Pine.app.old
+fi
+if ! mv "$NEW_APP" /Applications/Pine.app; then
+  if [ -d /Applications/Pine.app.old ]; then
+    mv /Applications/Pine.app.old /Applications/Pine.app
+  fi
+  exit 1
+fi
+rm -rf /Applications/Pine.app.old
+open -a /Applications/Pine.app
+/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' /Applications/Pine.app/Contents/Info.plist
+`.trim();
+}
+
+function updateRemoteMac(dev, zipPath) {
+  const remoteZip = `/tmp/${path.basename(zipPath)}`;
+  const scp = run(
+    "scp",
+    [
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "StrictHostKeyChecking=accept-new",
+      zipPath,
+      `${dev.dns}:${remoteZip}`,
+    ],
+    { timeout: 180_000 },
+  );
+  if (!scp.ok) {
+    return {
+      ok: false,
+      installed: dev.info.installed,
+      note: `scp failed: ${(scp.stderr || scp.stdout).split("\n")[0]}`,
+    };
+  }
+  const ssh = run(
+    "ssh",
+    [
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "BatchMode=yes",
+      dev.dns,
+      "bash -s",
+    ],
+    { input: macInstallScript(remoteZip), timeout: 180_000 },
+  );
+  if (!ssh.ok) {
+    return {
+      ok: false,
+      installed: dev.info.installed,
+      note: `install failed: ${(ssh.stderr || ssh.stdout).split("\n")[0]}`,
+    };
+  }
+  const installed = ssh.stdout.split("\n").pop().trim();
+  return { ok: true, installed, note: "updated" };
+}
+
+function updateLocalMac(dev, zipPath) {
+  const localZip = `/tmp/pine-fleet-${process.pid}-${path.basename(zipPath)}`;
+  fs.copyFileSync(zipPath, localZip);
+  const res = run("bash", ["-s"], {
+    input: macInstallScript(localZip),
+    timeout: 180_000,
+  });
+  if (!res.ok) {
+    return {
+      ok: false,
+      installed: dev.info.installed,
+      note: `local install failed: ${(res.stderr || res.stdout).split("\n")[0]}`,
+    };
+  }
+  const installed = res.stdout.split("\n").pop().trim();
+  return { ok: true, installed, note: "updated" };
+}
+
+function updateAndroid(dev, apkPath, reinstallOnMismatch) {
+  const serial = dev.info.serial;
+  let r = run(ADB_BIN, ["-s", serial, "install", "-r", apkPath], {
+    timeout: 180_000,
+  });
+  const combined = `${r.stdout}\n${r.stderr}`;
+  if (
+    !r.ok &&
+    /INSTALL_FAILED_UPDATE_INCOMPATIBLE|signatures do not match/i.test(combined)
+  ) {
+    if (!reinstallOnMismatch) {
+      return {
+        ok: false,
+        installed: dev.info.installed,
+        note: "signature mismatch (re-run with --reinstall-android to wipe & reinstall)",
+      };
+    }
+    const un = run(ADB_BIN, ["-s", serial, "uninstall", ANDROID_PACKAGE], {
+      timeout: 60_000,
+    });
+    if (!un.ok) {
+      return {
+        ok: false,
+        installed: dev.info.installed,
+        note: `uninstall failed: ${(un.stderr || un.stdout).split("\n")[0]}`,
+      };
+    }
+    r = run(ADB_BIN, ["-s", serial, "install", apkPath], { timeout: 180_000 });
+  }
+
+  if (!r.ok) {
+    return {
+      ok: false,
+      installed: dev.info.installed,
+      note: `adb install failed: ${(r.stderr || r.stdout).split("\n")[0]}`,
+    };
+  }
+
+  const after = getAndroidVersion(serial);
+  return {
+    ok: true,
+    installed: after.installed,
+    note: reinstallOnMismatch && /INSTALL_FAILED_UPDATE_INCOMPATIBLE|signatures do not match/i.test(combined)
+      ? "reinstalled (data wiped)"
+      : "updated",
+  };
+}
+
+function printTable(rows) {
+  const headers = ["DEVICE", "OS", "ADDRESS", "INSTALLED", "TARGET", "STATUS"];
+  const all = [headers, ...rows];
+  const widths = headers.map((_, i) =>
+    Math.max(...all.map((r) => String(r[i] ?? "").length)),
+  );
+  for (let rIdx = 0; rIdx < all.length; rIdx++) {
+    const line = all[rIdx]
+      .map((cell, i) => String(cell ?? "").padEnd(widths[i]))
+      .join("  ");
+    process.stdout.write(`${line}\n`);
+    if (rIdx === 0) {
+      process.stdout.write(
+        `${widths.map((w) => "-".repeat(w)).join("  ")}\n`,
+      );
+    }
+  }
+}
+
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const release = resolveRelease(opts.repo, opts.version);
+  const fleet = discoverFleet(opts.only);
+  const existingAdb = parseAdbDevices();
+
+  for (const dev of fleet) {
+    if (dev.os === "macos") {
+      dev.info = dev.isSelf ? getLocalMacInfo() : getRemoteMacInfo(dev);
+    } else {
+      dev.info = getAndroidInfo(dev, existingAdb);
+    }
+  }
+
+  if (opts.command === "status") {
+    const rows = fleet.map((d) => {
+      const addr = d.os === "android" ? d.info.serial || d.ipv4 || d.dns : d.dns;
+      let status;
+      if (!d.info.reachable) status = d.info.detail || "unreachable";
+      else if (d.info.installed === release.version) status = "up to date";
+      else if (!d.info.installed) status = "not installed";
+      else status = `outdated (${d.info.installed} -> ${release.version})`;
+      if (d.isSelf) status += " [local]";
+      return [
+        d.name,
+        d.os === "macos" && d.info.arch ? `macOS/${d.info.arch}` : d.os,
+        addr,
+        d.info.installed || "-",
+        release.version,
+        status,
+      ];
+    });
+    printTable(rows);
+    return;
+  }
+
+  // Command: update
+  let hadFailure = false;
+  const results = [];
+
+  for (const d of fleet) {
+    const addr = d.os === "android" ? d.info.serial || d.ipv4 || d.dns : d.dns;
+    const osLabel = d.os === "macos" && d.info.arch ? `macOS/${d.info.arch}` : d.os;
+
+    if (d.isSelf && !opts.includeSelf) {
+      const note =
+        d.info.installed === release.version
+          ? "up to date [local]"
+          : "skipped (local; use --include-self from terminal)";
+      results.push([d.name, osLabel, addr, d.info.installed || "-", release.version, note]);
+      continue;
+    }
+
+    if (!d.info.reachable) {
+      hadFailure = true;
+      results.push([
+        d.name,
+        osLabel,
+        addr,
+        d.info.installed || "-",
+        release.version,
+        `skipped (${d.info.detail || "unreachable"})`,
+      ]);
+      continue;
+    }
+
+    if (d.info.installed === release.version && !opts.force) {
+      results.push([
+        d.name,
+        osLabel,
+        addr,
+        d.info.installed,
+        release.version,
+        "up to date",
+      ]);
+      continue;
+    }
+
+    if (opts.dryRun) {
+      results.push([
+        d.name,
+        osLabel,
+        addr,
+        d.info.installed || "-",
+        release.version,
+        `would update (${d.info.installed || "none"} -> ${release.version})`,
+      ]);
+      continue;
+    }
+
+    let outcome;
+    if (d.os === "macos") {
+      if (!d.info.arch) {
+        outcome = { ok: false, installed: d.info.installed, note: "unknown macOS arch" };
+      } else {
+        const assetName = `Pine-${release.version}-${d.info.arch}.zip`;
+        const zipPath = ensureAsset(opts.repo, release.tag, assetName, release.assets);
+        process.stderr.write(`Updating ${d.name} (${d.dns}) to ${release.version}...\n`);
+        outcome = d.isSelf
+          ? updateLocalMac(d, zipPath)
+          : updateRemoteMac(d, zipPath);
+      }
+    } else {
+      const assetName = `Pine-${release.version}.apk`;
+      const apkPath = ensureAsset(opts.repo, release.tag, assetName, release.assets);
+      process.stderr.write(`Updating ${d.name} (${d.info.serial}) to ${release.version}...\n`);
+      outcome = updateAndroid(d, apkPath, opts.reinstallAndroid);
+    }
+
+    if (!outcome.ok) hadFailure = true;
+    results.push([
+      d.name,
+      osLabel,
+      addr,
+      outcome.installed || "-",
+      release.version,
+      outcome.note,
+    ]);
+  }
+
+  printTable(results);
+  if (hadFailure) process.exit(1);
+}
+
+main();
