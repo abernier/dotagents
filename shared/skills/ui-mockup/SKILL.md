@@ -1,0 +1,47 @@
+---
+name: ui-mockup
+description: Build hi-fidelity exploratory UI mockups of an existing app (Mobile and Desktop side by side) by rendering its real components and verifying the DOM before export. Use when designing, mocking up, or presenting a new UI feature, screen, or layout for an existing application.
+---
+
+# Hi-fidelity UI mockups
+
+Exploratory mockups exist to help project a feature early and keep designs simple and mobile-first. Treat them as exploratory, never prescriptive: always rationalize against the repo's design system (`DESIGN.md`, component conventions) during implementation.
+
+## 1. Render the real app, never invent chrome
+
+Never hand-code standalone HTML/CSS approximations of an existing app's sidebar, title bar, navigation, theme, or chat/settings chrome.
+
+- Mount a temporary entrypoint inside the repo's own dev bundle (Vite/Next/Storybook) that imports the real shell, navigation metadata, theme stylesheet, and feature components.
+- Check existing Storybook stories, preview harnesses, and bridge stubs first so store seeding and platform globals match real runtime shapes (no ad-hoc guessing).
+- Type-check the temporary entrypoint before capturing.
+
+## 2. Mobile + Desktop side by side
+
+- Render Mobile (e.g. `390×790` at 2×) and Desktop (e.g. `1200×820` at 2×) side by side for every screen so mobile constraints keep the design lean.
+- Match the user's preferred language unless asked otherwise; export final artboards at 2×.
+
+## 3. Capture cleanly in one self-contained command
+
+- Bind the dev server explicitly to `127.0.0.1` (`--host 127.0.0.1`) so IPv6-only `localhost` bindings do not cause `ERR_CONNECTION_REFUSED`.
+- Start the dev server and headless Chrome for Testing in one shell command with `trap 'kill $CPID $VPID 2>/dev/null || true; rm -rf "$SCRATCH"' EXIT` — never leave background dev servers running across turns.
+- Set viewports via Playwright (`viewport` + `deviceScaleFactor: 2`) or CDP `Emulation.setDeviceMetricsOverride({ width, height, deviceScaleFactor: 2, mobile })`. Never use macOS Chrome CLI `--window-size` below 500 px with `--screenshot` (it clamps width and crops the right edge).
+- Match the capture aspect ratio to the artboard frame so `object-fit` does not clip UI edges.
+
+## 4. Mandatory DOM verification gate
+
+Never trust exit code 0 or PNG file size alone (especially when image inspection is unavailable). Before exporting or showing any mockup, verify every `(view, viewport)` capture in the live DOM:
+
+- `0` uncaught JS exceptions (`Runtime.exceptionThrown` / `pageerror`).
+- `document.documentElement.scrollWidth <= window.innerWidth`.
+- `0` visible, unclipped elements with `getBoundingClientRect().right > window.innerWidth + 2`.
+- `0` stuck loading skeletons and non-empty rendered root text/slots matching the real shell and target view.
+
+If any assertion fails, fix the cause and recapture before showing the user.
+
+## 5. Completion criterion
+
+Before reporting the mockups as ready:
+
+- Delete every temporary entrypoint, stub, or scratch script from the repo.
+- Confirm `git status --short` has no leftover mockup files.
+- Confirm no dev server or browser process remains running.
