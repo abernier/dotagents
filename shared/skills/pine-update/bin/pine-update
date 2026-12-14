@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// pine-fleet: check and update Pine across your Tailscale fleet (macOS + Android).
+// pine-update: check and update Pine across your Tailscale devices (macOS + Android).
 //
 // Usage:
-//   pine-fleet status [--version <tag>] [--only <a,b>] [--repo <owner/repo>]
-//   pine-fleet update [tag] [--only <a,b>] [--include-self] [--force]
-//                           [--reinstall-android] [--dry-run] [--repo <owner/repo>]
+//   pine-update [tag] [--only <a,b>] [--include-self] [--force]
+//                     [--reinstall-android] [--dry-run] [--repo <owner/repo>]
+//   pine-update status [--version <tag>] [--only <a,b>] [--repo <owner/repo>]
 //
 // Discovers macOS and Android devices dynamically from `tailscale status --json`,
 // downloads release assets once from GitHub Releases (`gh`), updates remote Macs
@@ -16,23 +16,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const DEFAULT_REPO = process.env.PINE_FLEET_REPO || "pmndre/pine";
+const DEFAULT_REPO = process.env.PINE_UPDATE_REPO || "pmndre/pine";
 const ANDROID_PACKAGE = "dev.pmndre.pine";
 const MAC_APP_PATH = "/Applications/Pine.app";
 const MAC_PLIST_PATH = `${MAC_APP_PATH}/Contents/Info.plist`;
 const CACHE_ROOT = path.join(
   process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"),
-  "pine-fleet",
+  "pine-update",
 );
 
 function usage(exitCode = 0) {
   const out = exitCode === 0 ? process.stdout : process.stderr;
   out.write(`Usage:
-  pine-fleet status [--version <tag>] [--only <a,b>] [--repo <owner/repo>]
-  pine-fleet update [tag] [--only <a,b>] [--include-self] [--force]
-                          [--reinstall-android] [--dry-run] [--repo <owner/repo>]
+  pine-update [tag] [--only <a,b>] [--include-self] [--force]
+                    [--reinstall-android] [--dry-run] [--repo <owner/repo>]
+  pine-update status [--version <tag>] [--only <a,b>] [--repo <owner/repo>]
 
 Options:
+  --status, --check     Read-only version check across all devices
   --version <tag>       Target release tag (default: latest release on GitHub)
   --only <a,b>          Comma-separated device short names to include
   --include-self        Also update the local Mac (skipped by default)
@@ -46,7 +47,7 @@ Options:
 }
 
 function die(msg, code = 1) {
-  process.stderr.write(`pine-fleet: ${msg}\n`);
+  process.stderr.write(`pine-update: ${msg}\n`);
   process.exit(code);
 }
 
@@ -79,20 +80,20 @@ function findBin(candidates) {
 }
 
 const TAILSCALE_BIN =
-  process.env.PINE_FLEET_TAILSCALE ||
+  process.env.PINE_UPDATE_TAILSCALE ||
   findBin([
     "tailscale",
     "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
   ]);
-const GH_BIN = process.env.PINE_FLEET_GH || findBin(["gh"]);
-const ADB_BIN = process.env.PINE_FLEET_ADB || findBin(["adb"]);
+const GH_BIN = process.env.PINE_UPDATE_GH || findBin(["gh"]);
+const ADB_BIN = process.env.PINE_UPDATE_ADB || findBin(["adb"]);
 const ADB_TAILNET_BIN =
-  process.env.PINE_FLEET_ADB_TAILNET ||
+  process.env.PINE_UPDATE_ADB_TAILNET ||
   findBin(["adb-tailnet", path.join(os.homedir(), ".local/bin/adb-tailnet")]);
 
 function parseArgs(argv) {
   const opts = {
-    command: null,
+    command: "update",
     version: null,
     only: null,
     includeSelf: false,
@@ -106,6 +107,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "-h" || a === "--help" || a === "help") usage(0);
+    else if (a === "--status" || a === "--check") opts.command = "status";
     else if (a === "--version" || a === "-v") {
       opts.version = argv[++i] || die(`${a} requires a value`, 2);
     } else if (a === "--only") {
@@ -129,15 +131,21 @@ function parseArgs(argv) {
     }
   }
 
-  opts.command = pos[0] || "status";
-  if (opts.command !== "status" && opts.command !== "update") {
-    die(`unknown command: ${opts.command}`, 2);
+  let idx = 0;
+  if (pos[0] === "status" || pos[0] === "check") {
+    opts.command = "status";
+    idx = 1;
+  } else if (pos[0] === "update") {
+    opts.command = "update";
+    idx = 1;
   }
-  if (pos[1]) {
-    if (opts.version) die(`unexpected argument: ${pos[1]}`, 2);
-    opts.version = pos[1];
+
+  if (pos[idx]) {
+    if (opts.version) die(`unexpected argument: ${pos[idx]}`, 2);
+    opts.version = pos[idx];
+    idx++;
   }
-  if (pos.length > 2) die(`unexpected argument: ${pos[2]}`, 2);
+  if (pos.length > idx) die(`unexpected argument: ${pos[idx]}`, 2);
   return opts;
 }
 
@@ -411,7 +419,7 @@ function macInstallScript(remoteZipPath) {
   return `
 set -euo pipefail
 ZIP=${JSON.stringify(remoteZipPath)}
-TMP="$(mktemp -d /tmp/pine-fleet.XXXXXX)"
+TMP="$(mktemp -d /tmp/pine-update.XXXXXX)"
 trap 'rm -rf "$TMP" "$ZIP"' EXIT
 ditto -x -k "$ZIP" "$TMP"
 NEW_APP="$(find "$TMP" -maxdepth 2 -name 'Pine.app' -type d | head -n 1)"
@@ -489,7 +497,7 @@ function updateRemoteMac(dev, zipPath) {
 }
 
 function updateLocalMac(dev, zipPath) {
-  const localZip = `/tmp/pine-fleet-${process.pid}-${path.basename(zipPath)}`;
+  const localZip = `/tmp/pine-update-${process.pid}-${path.basename(zipPath)}`;
   fs.copyFileSync(zipPath, localZip);
   const res = run("bash", ["-s"], {
     input: macInstallScript(localZip),
