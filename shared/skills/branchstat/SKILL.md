@@ -32,9 +32,10 @@ the repo to measure: `bash ${CLAUDE_SKILL_DIR}/branchstat.sh [base]`.
 When the output above starts with `[branchstat init]`, do **not** hand the scan
 back raw. Configure `branchstat.json` at the repo root for this repository:
 
-1. Read the scan: existing `branchstat.json`, parent `branchstat.json`
-   candidates, directories, extensions, rollup hint, current bucket counts, and
-   suspect `source` files. Inspect specific files/dirs only if genuinely ambiguous.
+1. Read the scan: existing `branchstat.json`, unmatched local globs, parent
+   `branchstat.json` candidates, directories, extensions, rollup hint, current
+   bucket counts, and suspect `source` files. Inspect specific files/dirs only
+   if genuinely ambiguous.
 2. Write or update `<repo-root>/branchstat.json` using **globs only** (`dir/`,
    `/root-dir/`, `*Test.kt`, `*.gradle`, `.claude/*.json`, `**/res/xml/*.xml`):
    - Supported keys: `extends` (file or directory path, string or array),
@@ -44,8 +45,9 @@ back raw. Configure `branchstat.json` at the repo root for this repository:
    - Prefer `"extends"` when a parent `branchstat.json` already covers this
      project's stack.
    - Emit only minimal globs matching files actually present in this repo —
-     never boilerplate for absent languages. Preserve intentional project rules
-     already in `branchstat.json`.
+     never boilerplate for absent languages. Drop stale rules listed under
+     `Unmatched local globs` while preserving intentional project rules already
+     in `branchstat.json`.
    - Built-in defaults are strictly universal (lockfiles, docs, generic build/
      asset/fixture dirs, `*.test.*`/`*.spec.*`/`tests/`/`__tests__/`/`e2e/`,
      YAML/TOML, dotfiles, `.github/`, `.husky/`, `.vscode/`, `.claude/*.json`,

@@ -773,11 +773,41 @@ EOF
   # 10 + 5 lines added in existing android dir (net net = +15); 6 lines in brand-new ios dir (excluded from net net)
   has "+21        +15" "$dir_out" "rollup dir: net net excludes newly created directory"
 
-  # init scan reports repo root, parent branchstat.json candidate, rollup hint and suspects
+  # init scan reports repo root, parent branchstat.json candidate, rollup hint, suspects, and dead local globs
   init_out="$(cd "$dir_repo" && bash "$script" init)"
   has "[branchstat init]" "$init_out" "init: emits header"
   has "Rollup hint: \"dir\"" "$init_out" "init: suggests dir rollup for folder-structured repo"
   has ".." "$init_out" "init: detects parent branchstat.json candidate"
+  has "Unmatched local globs (2 matching 0 tracked files):" "$init_out" \
+    "init: reports unmatched local globs count"
+  has "tests: *Tests.swift" "$init_out" "init: flags unmatched local tests glob"
+  has "config: *.plist" "$init_out" "init: flags unmatched local config glob"
+  case "$init_out" in
+    *'tests: *Test.kt'*) fail "init: live local glob falsely flagged as unmatched" ;;
+    *) pass "init: live local globs are not flagged as unmatched" ;;
+  esac
+
+  # inherited globs from `extends` are not flagged as unmatched local globs
+  ext_wrap="$(mktemp -d)"
+  printf '{ "exclude": ["never-here/"], "config": ["*.gradle"] }\n' > "$ext_wrap/branchstat.json"
+  ext_repo="$ext_wrap/child"
+  mkdir -p "$ext_repo"
+  (
+    cd "$ext_repo" || exit 1
+    git init -q . && git branch -M main
+    printf '{ "extends": "..", "config": ["*.plist"] }\n' > branchstat.json
+    printf 'export const a = 1\n' > app.ts
+    git add -A && git -c user.email=t@t -c user.name=t commit -q -m init
+  )
+  ext_init="$(cd "$ext_repo" && bash "$script" init)"
+  has "Unmatched local globs (1 matching 0 tracked files):" "$ext_init" \
+    "init: counts only local unmatched globs when extends is used"
+  has "config: *.plist" "$ext_init" "init: flags local unmatched glob with extends"
+  case "$ext_init" in
+    *'never-here/'*|*'*.gradle'*) fail "init: inherited extends globs falsely flagged as unmatched local globs" ;;
+    *) pass "init: inherited extends globs are not flagged as dead local globs" ;;
+  esac
+  rm -rf "$ext_wrap"
 
   # defaults: false with empty excludes still runs cloc cleanly
   empty_ex="$(mktemp -d)"
