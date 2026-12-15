@@ -25,19 +25,6 @@ Before writing UI, look for the official answer, in this order:
 
 Prefer the stock variant, size and markup over a near-identical custom one.
 
-## Reuse and disable rather than branching
-
-When a mode or context restricts an existing surface (read-only view, offline
-state, locked setting), keep the real component in place with its controls
-disabled instead of branching into a bespoke stripped-down variant or ad-hoc
-chrome.
-
-## One place per job
-
-Every status, setting or action has one canonical home in the app, never echoed
-in two places at once (for instance, do not repeat connection state or
-read-only cues across header, banner and footer).
-
 ## Never hand-edit the ui directory
 
 The directory the CLI writes components to (`aliases.ui` in `components.json`,
