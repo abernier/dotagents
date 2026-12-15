@@ -38,7 +38,18 @@ Never trust exit code 0 or PNG file size alone (especially when image inspection
 
 If any assertion fails, fix the cause and recapture before showing the user.
 
-## 5. Completion criterion
+## 5. X-Ray diff overlay (New vs Modified; unframed = unchanged)
+
+Full-screen real-app captures hide what is new vs reused from the existing app. Add an X-Ray diff overlay on the **HTML artboard wrapper** (never injected into the app DOM) so reviewers can separate new UI from adapted or untouched chrome in under a second:
+
+- **Orthogonal visual language**: never reuse the target app's theme colors, border radii, or UI fonts for the overlay, so annotations can never be mistaken for app chrome. Draw sharp `0px` L-shaped **corner brackets** connected by a light `1px dashed` perimeter, positioned from live DOM `getBoundingClientRect()` measurements.
+- **Two attention levels + silence**:
+  - **New** (high-contrast magenta, e.g. `#ff3b8d`, with subtle tint): brand-new UI elements or components — draws the eye immediately.
+  - **Modified** (calm, low-contrast slate/indigo, e.g. `#818cf8` corners at ~70% and dashed border at ~28%): existing components adapted in state, props, copy, or menu items — stays quiet.
+  - **Unframed = unchanged**: leave untouched existing chrome unframed so 90% of the screen stays clean.
+- **Let the legend speak**: put a compact monospace legend (`New`, `Modified`, `Unframed = unchanged`) and an interactive `X-Ray: ON/OFF` toggle button in the artboard header. Never repeat status words (`New`, `Existing`, `Unchanged`) on individual zones — only attach a tiny factual monospace note when helpful (e.g. `disabled`, `copy`, `Mode: Read-only`).
+
+## 6. Completion criterion
 
 Before reporting the mockups as ready:
 
