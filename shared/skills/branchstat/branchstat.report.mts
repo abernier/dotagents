@@ -1,30 +1,28 @@
 /**
  * Render the branch-size report from a `cloc --git --diff --json --by-file`
- * payload on stdin, and classify paths into buckets.
+ * payload on stdin, classify paths into buckets, resolve `branchstat.json`,
+ * and scan a repository for `/branchstat init`.
  *
- * Usage — `branchstat.sh` is the entry point; it passes every option, so none of
- * them defaults here:
+ * Usage — `branchstat.sh` is the entry point; it passes every render option, so
+ * none of them defaults here:
  *   cloc … | node --experimental-strip-types branchstat.report.mts --render …
- *   printf '%s\n' <path> … | node --experimental-strip-types … --classify
+ *   printf '%s\n' <path> … | node … --classify [--config <path>]
+ *   node … --print-excludes [--config <path>]
+ *   git ls-files | node … --init-scan --root <dir> [--config <path>]
  *
  * `branchstat.sh` owns everything that talks to git and cloc: base resolution,
- * the working-tree snapshot, the exclusion lists, the comment footer. This file
- * owns what happens to the numbers afterwards — which bucket a path falls in,
- * how the files roll up by module, and the two renderings of the result.
- *
- * It splits here because the rollup is a recursive tree walk carrying an
- * accumulator, painted by a ramp keyed to the depth the walk turns out to
- * reach. As a jq program embedded in a single-quoted shell string that cost
- * more than it returned: no linter, no formatter and no type checker can see
- * inside such a string, and an apostrophe anywhere in it — a comment included —
- * silently truncates the program.
+ * the working-tree snapshot, pathspecs/cloc flags, the comment footer. This
+ * file owns configuration loading (including recursive `extends`), language-
+ * agnostic bucketing, the module rollup (`dot` or `dir`), and the renderers.
  *
  * TypeScript, run without a build step: Node strips the types (≥ 22.6), and
  * `tsx` covers anything older. So every construct here stays erasable — no
- * enums, no namespaces, no parameter properties.
+ * enums, no namespaces, no parameter properties — and uses Node stdlib only.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, extname, join, relative, resolve } from "node:path";
 
 /** A cloc `--by-file` section: one entry per path, in a diff sub-object. */
 interface ClocSection {
@@ -44,6 +42,29 @@ interface ClocDiff {
 }
 
 type Bucket = "source" | "tests" | "config";
+type RollupMode = "dot" | "dir";
+
+/** Shape of `branchstat.json` on disk. */
+interface RawConfig {
+  $schema?: string;
+  extends?: string | string[];
+  defaults?: boolean;
+  rollup?: RollupMode;
+  exclude?: string[];
+  tests?: string[];
+  config?: string[];
+  source?: string[];
+}
+
+/** Fully merged configuration after `extends` and universal defaults. */
+interface ResolvedConfig {
+  defaults: boolean;
+  rollup: RollupMode;
+  exclude: string[];
+  tests: string[];
+  config: string[];
+  source: string[];
+}
 
 /** One changed file: its counts, and its name split for the module rollup. */
 interface FileRow {
@@ -61,9 +82,9 @@ interface FileRow {
   c: number;
   /** Whether its module is new: no file of the family existed at the base. */
   fresh: boolean;
-  /** The directory the file sits in, trailing slash included, or "". */
+  /** Prefix kept ahead of every segment (directory in `dot` mode, "" in `dir`). */
   pre: string;
-  /** The filename's dot segments, extension dropped. */
+  /** Segments the rollup splits on (dot-segments in `dot` mode, path parts in `dir`). */
   s: string[];
 }
 
@@ -97,60 +118,537 @@ type Node =
   | { t: "g"; e: Entry; d: number }
   | { t: "x"; n: number; d: number };
 
-// Tests and config are split out rather than dropped: both are hand-written and
-// both cost maintenance, but neither answers "how much product code did this
-// branch add", so each gets its own net.
-//
-// Tests first, config second — a vitest config or a Storybook decorator exists
-// only because we test, so it lands in tests rather than config.
-const TESTS_RE = new RegExp(
-  [
-    String.raw`(\.(test|spec|stories)\.[^/]+$)`,
-    String.raw`(^e2e/)|(/__tests__/)|(^\.storybook/)`,
-    String.raw`((^|/)(playwright|vitest)[.-][^/]*$)|(^chromatic[.-][^/]*$)`,
-  ].join("|"),
-);
+// ---------------------------------------------------------------------------
+// Universal, language-agnostic defaults
+// ---------------------------------------------------------------------------
 
-// Config: declarative knobs, manifests and CI — not logic. Hand-written tooling
-// with actual control flow (scripts/*.sh, .claude/hooks/*.sh) stays source.
-const CONFIG_RE = new RegExp(
-  [
-    String.raw`(\.config(\.[^/]+)?\.[cm]?[jt]sx?$)`, // *.config.ts, vite.config.mcp-app.ts
-    String.raw`((^|/)(tsconfig[^/]*|package|components|vercel|bench|branchstat)\.json$)`, // manifests and root knobs
-    String.raw`((^|/)\.[a-z-]+rc(\.[a-z]+)?$)`, // .prettierrc.json, .eslintrc.json
-    String.raw`(^\.(github|husky|vscode)/)|(^\.claude/[^/]*\.json$)`, // CI, hooks wiring, editor, Claude Code's own settings
-    String.raw`(\.(ya?ml|toml)$)`, // any YAML/TOML config
-    String.raw`((^|/)\.[a-z][a-z.-]*$)`, // dotfiles: .gitignore, .nvmrc, .env.*
-  ].join("|"),
-);
+// Kept deliberately free of any language or framework bias. Ecosystem-specific
+// patterns (Storybook, Vite, Gradle, Xcode, Kotlin/Swift test naming, etc.)
+// belong in each repository's `branchstat.json`, or in a shared root config
+// referenced via `extends`.
+const DEFAULT_EXCLUDES = [
+  "*.lock",
+  "*-lock.*",
+  "*.md",
+  "*.mdx",
+  "docs/",
+  ".changeset/",
+  "dist/",
+  "build/",
+  "coverage/",
+  "vendor/",
+  "public/",
+  "assets/",
+  "fixtures/",
+  "__snapshots__/",
+  ".claude/worktrees/",
+];
 
-const bucketOf = (path: string): Bucket =>
-  TESTS_RE.test(path) ? "tests" : CONFIG_RE.test(path) ? "config" : "source";
+const DEFAULT_TESTS = ["*.test.*", "*.spec.*", "tests/", "__tests__/", "e2e/"];
 
-const stdin = readFileSync(0, "utf8");
+const DEFAULT_CONFIG = [
+  "*.yml",
+  "*.yaml",
+  "*.toml",
+  "branchstat.json",
+  ".github/",
+  ".husky/",
+  ".vscode/",
+  ".claude/*.json",
+  ".*",
+];
 
-// --classify exposes the bucketing on its own: it is the only real logic here,
-// it drifts silently when a naming convention changes, and it answers "why is
-// this file counted as source?" without re-reading the regexes.
-if (process.argv.includes("--classify")) {
-  const lines = stdin.split("\n").filter((l) => l !== "");
-  console.log(lines.map((l) => `${bucketOf(l)} ${l}`).join("\n"));
-  process.exit(0);
+// ---------------------------------------------------------------------------
+// Config loading (`branchstat.json` + recursive `extends`)
+// ---------------------------------------------------------------------------
+
+function fail(msg: string): never {
+  process.stderr.write(`branchstat: ${msg}\n`);
+  process.exit(2);
+}
+
+function expandHome(p: string): string {
+  if (p === "~") return homedir();
+  if (p.startsWith("~/")) return join(homedir(), p.slice(2));
+  return p;
+}
+
+function resolveConfigTarget(target: string, fromDir?: string): string {
+  const expanded = expandHome(target);
+  const abs = fromDir ? resolve(fromDir, expanded) : resolve(expanded);
+  if (existsSync(abs) && statSync(abs).isDirectory()) {
+    return join(abs, "branchstat.json");
+  }
+  return abs;
+}
+
+function dedupe(items: string[]): string[] {
+  return [...new Set(items)];
+}
+
+function assertStringArray(
+  value: unknown,
+  field: string,
+  filePath: string,
+): string[] {
+  if (value === undefined) return [];
+  if (
+    !Array.isArray(value) ||
+    !value.every((item) => typeof item === "string" && item.trim() !== "")
+  ) {
+    fail(`${filePath}: "${field}" must be an array of non-empty strings`);
+  }
+  return value;
+}
+
+function parseRawConfig(filePath: string): RawConfig {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(filePath, "utf8"));
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    fail(`invalid JSON in ${filePath}: ${detail}`);
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    fail(`${filePath}: root value must be a JSON object`);
+  }
+  const obj = raw as Record<string, unknown>;
+  const allowed = new Set([
+    "$schema",
+    "extends",
+    "defaults",
+    "rollup",
+    "exclude",
+    "tests",
+    "config",
+    "source",
+  ]);
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) {
+      fail(`${filePath}: unknown key "${key}"`);
+    }
+  }
+  if (obj.defaults !== undefined && typeof obj.defaults !== "boolean") {
+    fail(`${filePath}: "defaults" must be a boolean`);
+  }
+  if (
+    obj.rollup !== undefined &&
+    obj.rollup !== "dot" &&
+    obj.rollup !== "dir"
+  ) {
+    fail(`${filePath}: "rollup" must be "dot" or "dir"`);
+  }
+  if (obj.extends !== undefined) {
+    const ok =
+      (typeof obj.extends === "string" && obj.extends.trim() !== "") ||
+      (Array.isArray(obj.extends) &&
+        obj.extends.every(
+          (item) => typeof item === "string" && item.trim() !== "",
+        ));
+    if (!ok) {
+      fail(
+        `${filePath}: "extends" must be a non-empty string or array of strings`,
+      );
+    }
+  }
+  return {
+    extends: obj.extends as string | string[] | undefined,
+    defaults: obj.defaults as boolean | undefined,
+    rollup: obj.rollup as RollupMode | undefined,
+    exclude: assertStringArray(obj.exclude, "exclude", filePath),
+    tests: assertStringArray(obj.tests, "tests", filePath),
+    config: assertStringArray(obj.config, "config", filePath),
+    source: assertStringArray(obj.source, "source", filePath),
+  };
+}
+
+interface PartialConfig {
+  defaults?: boolean;
+  rollup?: RollupMode;
+  exclude: string[];
+  tests: string[];
+  config: string[];
+  source: string[];
+}
+
+function loadConfigChain(
+  filePath: string,
+  seen: Set<string>,
+  extendedBy?: string,
+): PartialConfig {
+  if (!existsSync(filePath)) {
+    const via = extendedBy ? ` (extended from ${extendedBy})` : "";
+    fail(`config not found: ${filePath}${via}`);
+  }
+  const canonical = realpathSync(filePath);
+  if (seen.has(canonical)) {
+    fail(`config extends cycle involving ${canonical}`);
+  }
+  seen.add(canonical);
+
+  const raw = parseRawConfig(canonical);
+  const acc: PartialConfig = {
+    exclude: [],
+    tests: [],
+    config: [],
+    source: [],
+  };
+
+  const parents =
+    raw.extends === undefined
+      ? []
+      : Array.isArray(raw.extends)
+        ? raw.extends
+        : [raw.extends];
+  const baseDir = dirname(canonical);
+  for (const parentRef of parents) {
+    const parentPath = resolveConfigTarget(parentRef, baseDir);
+    const parent = loadConfigChain(parentPath, seen, canonical);
+    if (parent.defaults !== undefined) acc.defaults = parent.defaults;
+    if (parent.rollup !== undefined) acc.rollup = parent.rollup;
+    acc.exclude.push(...parent.exclude);
+    acc.tests.push(...parent.tests);
+    acc.config.push(...parent.config);
+    acc.source.push(...parent.source);
+  }
+
+  seen.delete(canonical);
+
+  if (raw.defaults !== undefined) acc.defaults = raw.defaults;
+  if (raw.rollup !== undefined) acc.rollup = raw.rollup;
+  acc.exclude.push(...(raw.exclude ?? []));
+  acc.tests.push(...(raw.tests ?? []));
+  acc.config.push(...(raw.config ?? []));
+  acc.source.push(...(raw.source ?? []));
+
+  return acc;
+}
+
+function loadConfig(configPath?: string): ResolvedConfig {
+  if (!configPath) {
+    return {
+      defaults: true,
+      rollup: "dot",
+      exclude: [...DEFAULT_EXCLUDES],
+      tests: [...DEFAULT_TESTS],
+      config: [...DEFAULT_CONFIG],
+      source: [],
+    };
+  }
+  const target = resolveConfigTarget(configPath);
+  const merged = loadConfigChain(target, new Set());
+  const useDefaults = merged.defaults ?? true;
+  return {
+    defaults: useDefaults,
+    rollup: merged.rollup ?? "dot",
+    exclude: dedupe([
+      ...(useDefaults ? DEFAULT_EXCLUDES : []),
+      ...merged.exclude,
+    ]),
+    tests: dedupe([...(useDefaults ? DEFAULT_TESTS : []), ...merged.tests]),
+    config: dedupe([...(useDefaults ? DEFAULT_CONFIG : []), ...merged.config]),
+    source: dedupe(merged.source),
+  };
 }
 
 // ---------------------------------------------------------------------------
-// Options — all resolved by the shell, which owns git and cloc.
+// Glob matching — one syntax across `exclude`, `tests`, `config`, `source`
 // ---------------------------------------------------------------------------
 
+// Translate a glob fragment into regex source:
+// `**/` matches zero or more directories, `**` matches anything,
+// `*` matches any run of non-slash characters, everything else is literal.
+function globBodyToRegex(body: string): string {
+  let out = "";
+  for (let i = 0; i < body.length;) {
+    if (body.startsWith("**/", i)) {
+      out += "(?:.+/)?";
+      i += 3;
+    } else if (body.startsWith("**", i)) {
+      out += ".*";
+      i += 2;
+    } else if (body[i] === "*") {
+      out += "[^/]*";
+      i += 1;
+    } else {
+      out += body[i].replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+      i += 1;
+    }
+  }
+  return out;
+}
+
+// Compile one glob pattern into a RegExp matching repo-relative POSIX paths:
+// - Trailing `/` → directory (`androidTest/` at any depth, `/docs/` at root).
+// - No `/` → basename (`*Test.kt`, `*.gradle`, `Info.plist`, `.*`).
+// - With `/` → relative path (`.claude/*.json`, `res/xml/*.xml`, `**/res/xml/*.xml`).
+function globToRegExp(pattern: string): RegExp {
+  let p = pattern.trim();
+  if (p.startsWith("./")) p = p.slice(2);
+
+  if (p.endsWith("/")) {
+    let anchored = p.startsWith("/");
+    let dir = p.slice(anchored ? 1 : 0, -1);
+    if (dir.startsWith("**/")) {
+      dir = dir.slice(3);
+      anchored = false;
+    }
+    const prefix = anchored ? "^" : "(^|/)";
+    return new RegExp(`${prefix}${globBodyToRegex(dir)}(/|$)`);
+  }
+
+  if (!p.includes("/")) {
+    return new RegExp(`(^|/)${globBodyToRegex(p)}$`);
+  }
+
+  const raw = p.startsWith("/") ? p.slice(1) : p;
+  return new RegExp(`^${globBodyToRegex(raw)}$`);
+}
+
+function compileMatcher(patterns: string[]): (path: string) => boolean {
+  const regexes = patterns.map(globToRegExp);
+  return (path: string) => regexes.some((re) => re.test(path));
+}
+
+// ---------------------------------------------------------------------------
+// CLI flag parsing
+// ---------------------------------------------------------------------------
+
+const BOOL_FLAGS = new Set(["classify", "print-excludes", "init-scan"]);
+const bools = new Set<string>();
 const flags = new Map<string, string>();
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i += 1) {
   const arg = argv[i];
   if (!arg.startsWith("--")) continue;
-  flags.set(arg.slice(2), argv[i + 1] ?? "");
+  const name = arg.slice(2);
+  if (BOOL_FLAGS.has(name)) {
+    bools.add(name);
+    continue;
+  }
+  flags.set(name, argv[i + 1] ?? "");
   i += 1;
 }
 const opt = (name: string) => flags.get(name) ?? "";
+const configPath = opt("config") || undefined;
+const cfg = loadConfig(configPath);
+
+// --print-excludes lets `branchstat.sh` share the exact resolved exclude list
+// (after `defaults` and recursive `extends`) without re-implementing JSON
+// traversal in bash.
+if (bools.has("print-excludes")) {
+  if (cfg.exclude.length > 0) console.log(cfg.exclude.join("\n"));
+  process.exit(0);
+}
+
+const isExcluded = compileMatcher(cfg.exclude);
+const isForcedSource = compileMatcher(cfg.source);
+const isTest = compileMatcher(cfg.tests);
+const isConfig = compileMatcher(cfg.config);
+
+// Precedence: explicit `source` rescue > `tests` > `config` > `source` fallback.
+const bucketOf = (path: string): Bucket =>
+  isForcedSource(path)
+    ? "source"
+    : isTest(path)
+      ? "tests"
+      : isConfig(path)
+        ? "config"
+        : "source";
+
+const classifyPath = (path: string): Bucket | "excluded" =>
+  isExcluded(path) ? "excluded" : bucketOf(path);
+
+const stdin = readFileSync(0, "utf8");
+
+// --classify exposes the bucketing on its own: it is the only real logic here,
+// it drifts silently when a naming convention changes, and it answers "why is
+// this file counted as source?" without re-reading the rules.
+if (bools.has("classify")) {
+  const lines = stdin.split("\n").filter((l) => l !== "");
+  console.log(lines.map((l) => `${classifyPath(l)} ${l}`).join("\n"));
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------------
+// `--init-scan`: read-only inventory to feed `/branchstat init`
+// ---------------------------------------------------------------------------
+
+if (bools.has("init-scan")) {
+  const rootDir = resolve(opt("root") || process.cwd());
+  const tracked = stdin.split("\n").filter((l) => l !== "");
+
+  // Walk up from parent of rootDir to $HOME to find candidate shared configs
+  // that this repo could `extends`.
+  const home = resolve(homedir());
+  const parentConfigs: string[] = [];
+  let cur = dirname(rootDir);
+  while (cur !== dirname(cur)) {
+    const cand = join(cur, "branchstat.json");
+    if (existsSync(cand)) {
+      const rel = relative(rootDir, cur) || ".";
+      parentConfigs.push(`${rel} (${cand})`);
+    }
+    if (cur === home) break;
+    cur = dirname(cur);
+  }
+
+  const counts = { source: 0, tests: 0, config: 0, excluded: 0 };
+  const dirCounts = new Map<string, number>();
+  const extCounts = new Map<string, number>();
+  const suspectSource: string[] = [];
+  let dotScopedFiles = 0;
+  let plainSourceFiles = 0;
+
+  const SUSPECT_TEST_RE =
+    /(^|\/)(test|spec|__mocks__|mocks|storybook|\.storybook|androidTest|iosTest|uitest|integration)s?(\/|$)|((Test|Tests|Spec|Specs|Mock|Mocks|Story|Stories)\.[^/]+$)/i;
+  const SUSPECT_CONFIG_RE =
+    /(^|\/)(package\.json|tsconfig[^/]*\.json|components\.json|vercel\.json|bench\.json|manifest\.json|gradle\.properties|AndroidManifest\.xml|Info\.plist|Podfile(\.lock)?|Package\.swift|Gemfile(\.lock)?|Brewfile|Procfile|Justfile|Makefile|Dockerfile[^/]*|CMakeLists\.txt|BUILD(\.bazel)?|WORKSPACE(\.bazel)?|gradlew(\.bat)?|settings\.gradle(\.kts)?|build\.gradle(\.kts)?)$|\.(config(\.[^/]+)?\.[a-z]+|gradle(\.kts)?|plist|pbxproj|xcconfig|entitlements|storyboard|xib|xcworkspacedata|xml|json|properties|cfg|ini|conf|lockb|resolved|lockfile|snap|mk|cmake)$/i;
+  const SUSPECT_GENERATED_RE =
+    /(^|\/)(generated|gen|codegen|vendor|third[_-]party|components\/ui|gradle\/wrapper|\.agents|\.windsurf|\.cursor|results|baselines?|snapshots?)(\/|$)/i;
+
+  for (const f of tracked) {
+    const cls = classifyPath(f);
+    counts[cls] += 1;
+
+    const parts = f.split("/");
+    const topDir =
+      parts.length === 1
+        ? "(root)"
+        : parts.length === 2
+          ? `${parts[0]}/`
+          : `${parts[0]}/${parts[1]}/`;
+    dirCounts.set(topDir, (dirCounts.get(topDir) ?? 0) + 1);
+
+    const baseName = parts[parts.length - 1];
+    const ext = extname(baseName) || baseName;
+    extCounts.set(ext, (extCounts.get(ext) ?? 0) + 1);
+
+    if (cls === "source") {
+      if (
+        SUSPECT_TEST_RE.test(f) ||
+        SUSPECT_CONFIG_RE.test(f) ||
+        SUSPECT_GENERATED_RE.test(f)
+      ) {
+        suspectSource.push(f);
+      } else {
+        const dotParts = baseName.split(".");
+        const stem =
+          dotParts[0] === ""
+            ? [`.${dotParts[1]}`, ...dotParts.slice(2, -1)]
+            : dotParts.slice(0, -1);
+        if (stem.length >= 2 && stem[stem.length - 1] !== "d") {
+          dotScopedFiles += 1;
+        } else {
+          plainSourceFiles += 1;
+        }
+      }
+    }
+  }
+
+  const topDirs = [...dirCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 15)
+    .map(([d, n]) => `  ${d} (${n})`);
+
+  const topExts = [...extCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 20)
+    .map(([e, n]) => `${e}:${n}`);
+
+  const totalSignal = dotScopedFiles + plainSourceFiles;
+  const dotShare =
+    totalSignal > 0 ? Math.round((100 * dotScopedFiles) / totalSignal) : 0;
+  const rollupHint = dotScopedFiles >= 3 && dotShare >= 15 ? "dot" : "dir";
+
+  function suspectKey(filePath: string): string {
+    const dirMatch = filePath.match(
+      /^(.*?\/)?(components\/ui|\.storybook|\.agents|\.windsurf|\.cursor|gradle\/wrapper|generated|codegen|__mocks__|mocks|androidTest|iosTest)\//i,
+    );
+    if (dirMatch) return `${dirMatch[0]}*`;
+    const parts = filePath.split("/");
+    const baseName = parts[parts.length - 1];
+    const dir =
+      parts.length === 1
+        ? ""
+        : parts.length === 2
+          ? `${parts[0]}/`
+          : `${parts[0]}/${parts[1]}/`;
+    const suffixMatch = baseName.match(
+      /(Test|Tests|Spec|Specs|Mock|Mocks|Story|Stories)(\.[^.]+)$/,
+    );
+    if (suffixMatch) return `${dir}*${suffixMatch[1]}${suffixMatch[2]}`;
+    const dottedMatch = baseName.match(
+      /\.(test|spec|stories|story|config|mock)(\.[^.]+)+$/i,
+    );
+    if (dottedMatch) return `${dir}*${dottedMatch[0]}`;
+    const ext = extname(baseName);
+    if (
+      ext &&
+      /\.(json|xml|plist|pbxproj|xcconfig|entitlements|gradle|kts|properties|cfg|ini|conf|lockb|resolved|lockfile|snap|mk|cmake|storyboard|xib)$/i.test(
+        ext,
+      )
+    ) {
+      return `${dir}*${ext}`;
+    }
+    return `${dir}${baseName}`;
+  }
+
+  const suspectGroups = new Map<string, string[]>();
+  for (const f of suspectSource) {
+    const key = suspectKey(f);
+    const list = suspectGroups.get(key);
+    if (list) list.push(f);
+    else suspectGroups.set(key, [f]);
+  }
+  const suspectLines = [...suspectGroups.entries()]
+    .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+    .slice(0, 50)
+    .map(([key, list]) =>
+      list.length === 1
+        ? `  ${list[0]}`
+        : `  ${key} (${list.length} files, e.g. ${list[0]})`,
+    );
+
+  const out: string[] = [
+    `[branchstat init] ${rootDir}`,
+    `Tracked files: ${tracked.length}`,
+    `Current classification: source=${counts.source} tests=${counts.tests} config=${counts.config} excluded=${counts.excluded}`,
+    `Rollup hint: "${rollupHint}" (${dotScopedFiles} dot-scoped vs ${plainSourceFiles} plain source files)`,
+    "",
+    "Existing branchstat.json:",
+    configPath && existsSync(configPath)
+      ? readFileSync(configPath, "utf8").trimEnd()
+      : "  (none)",
+    "",
+    "Parent branchstat.json candidates (for extends):",
+    ...(parentConfigs.length > 0
+      ? parentConfigs.map((p) => `  ${p}`)
+      : ["  (none)"]),
+    "",
+    "Top directories:",
+    ...topDirs,
+    "",
+    `Top extensions: ${topExts.join("  ")}`,
+    "",
+    `Suspect files currently classified as source (${suspectSource.length} across ${suspectGroups.size} patterns):`,
+    ...(suspectLines.length === 0
+      ? ["  (none)"]
+      : [
+          ...suspectLines,
+          ...(suspectGroups.size > 50
+            ? [`  … and ${suspectGroups.size - 50} more patterns`]
+            : []),
+        ]),
+  ];
+  console.log(out.join("\n"));
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------------
+// Render options — all resolved by the shell, which owns git and cloc.
+// ---------------------------------------------------------------------------
+
 // No fallback: `branchstat.sh` always passes these, and a default here would be
 // a second source of truth for a number it already owns — silently divergent the
 // day one side moves. Missing means the caller is not the shell, which is a bug
@@ -206,25 +704,23 @@ const elide = (s: string, n: number) =>
   s.length <= n ? s : `…${s.slice(s.length - n + 1)}`;
 
 // ---------------------------------------------------------------------------
-// The module rollup
+// The module rollup (`dot` or `dir`)
 // ---------------------------------------------------------------------------
 
 /**
- * Split a path into the directory it sits in and the filename's dot segments.
- *
- * Dot-scoped naming makes a family of files one module: `Plane.tile.label` is
- * part of `Plane.tile`, itself part of `Plane`. Rolling the rows up that way
- * names the module that took the charge before anyone reads a filename — and a
- * branch whose weight sits in one module is a different branch from one that
- * spreads the same lines over eight.
- *
- * The trailing extension is dropped; a leading dot stays with the name, so
- * `.gitignore` is one segment and not an empty one followed by a suffix.
+ * Split a path into prefix + rollup segments according to `cfg.rollup`:
+ * - `dot`: directory stays as prefix; filename dot-segments form the hierarchy
+ *   (`Plane.tile.label.ts` → `Plane`, `Plane.tile`, `Plane.tile.label`).
+ * - `dir`: path `/` segments form the hierarchy (`mobile/android/App.kt` →
+ *   `mobile`, `mobile/android`, `mobile/android/App.kt`).
  *
  * @param path Repo-relative path of the changed file.
  */
 function segs(path: string) {
   const parts = path.split("/");
+  if (cfg.rollup === "dir") {
+    return { pre: "", s: parts };
+  }
   const dir = parts.slice(0, -1).join("/");
   let s = parts[parts.length - 1].split(".");
   if (s[0] === "") s = [`.${s[1]}`, ...s.slice(2)];
@@ -232,11 +728,22 @@ function segs(path: string) {
   return { pre: dir === "" ? "" : `${dir}/`, s };
 }
 
-// A row keyed at level k: the first k+1 dot segments, directory kept. A file
-// with fewer segments than that keeps its own full name, which is how Plane.ts
-// separates from Plane.tile.ts one level below the module they share.
+/** Key identifying whether a file's module already existed at the merge base. */
+function moduleKey(path: string): string {
+  const { pre, s } = segs(path);
+  if (cfg.rollup === "dir") {
+    return s.length > 1 ? s.slice(0, -1).join("/") : s[0];
+  }
+  return pre + s[0];
+}
+
+const sep = cfg.rollup === "dir" ? "/" : ".";
+
+// A row keyed at level k: the first k+1 segments. In `dot` mode, a file with
+// fewer segments keeps its own full stem, separating `Plane.ts` from
+// `Plane.tile.ts` one level below the module they share.
 const keyat = (row: FileRow, k: number) =>
-  row.pre + row.s.slice(0, k + 1).join(".");
+  row.pre + row.s.slice(0, k + 1).join(sep);
 
 const totals = (rows: FileRow[]): Totals => ({
   a: rows.reduce((t, x) => t + x.a, 0),
@@ -251,7 +758,7 @@ const totals = (rows: FileRow[]): Totals => ({
  * by lines touched, ties broken by key so the output is deterministic.
  *
  * @param rows The rows to split.
- * @param k The rollup level: how many dot segments the key consumes.
+ * @param k The rollup level: how many segments the key consumes.
  */
 function entries(rows: FileRow[], k: number): Entry[] {
   const byKey = new Map<string, FileRow[]>();
@@ -272,7 +779,8 @@ function entries(rows: FileRow[], k: number): Entry[] {
  * A level that splits nothing is not a level. `Plane.tile` holding only
  * `Plane.tile.label` printed the same four numbers twice, one indent apart, to
  * say a single thing — so a chain collapses onto its last link and one row
- * names that one.
+ * names that one. In `dir` mode, the same rule collapses intermediate empty
+ * directories like `mobile/android/app/src/main/java/dev/pmndre/pine`.
  *
  * @param rows The rows of the group being descended into.
  * @param k The level the group was keyed at.
@@ -285,20 +793,7 @@ function deepest(rows: FileRow[], k: number): number {
 }
 
 /**
- * The rollup, one level per dot segment, as deep as the names go. Nothing here
- * knows how many levels there are: `Plane.tile.label.a.b` nests five times, and
- * a flat tree renders as a flat list, because a group holding one row is
- * rendered as that row — a header repeating the row below it is noise.
- *
- * Two things stop the descent. `maxdepth`, which is how long the ramp is: past
- * it a level would have to reuse a shade. And a level that consumed no new
- * segment — files differing only by extension share every key forever, so a
- * group whose key equals its parent has nothing left to split and lists its
- * rows.
- *
- * The walk yields nodes rather than lines, because the shade a level gets
- * depends on how deep the whole report goes — which is only known once every
- * row exists. Painting on the way down would have to assume that number.
+ * The rollup, one level per segment, as deep as the names go.
  *
  * @param rows The rows to lay out.
  * @param k The rollup level to key them at.
@@ -349,25 +844,6 @@ function node(e: Entry, k: number, d: number, parent: string | null): Node[] {
 const EIGHTHS = ["▏", "▎", "▍", "▌", "▋", "▊", "▉", "█"];
 const BAR_COLUMNS = 8;
 
-/**
- * A row's share of its bucket, as a bar.
- *
- * The indent already says where a row sits and the fade says how deep, but
- * neither says how much — that was left to reading four numbers per row and
- * dividing. The bar says it directly, at every level, where the concentration
- * sentence only ever spoke about the heaviest module.
- *
- * The denominator is the bucket total, one for the whole section, so a bar means
- * the same width everywhere in it and a sub-module reads as visibly a fraction
- * of its parent. It measures lines touched, like the ranking: a rectangle has no
- * negative width, so it could not have measured net.
- *
- * Anything non-zero gets at least one eighth. A row that made the report at all
- * should not draw as nothing.
- *
- * @param c The row's lines touched.
- * @param total The bucket's lines touched.
- */
 function bar(c: number, total: number) {
   if (total <= 0 || c <= 0) return "";
   const eighths = Math.max(1, Math.round((c / total) * BAR_COLUMNS * 8));
@@ -377,22 +853,6 @@ function bar(c: number, total: number) {
   );
 }
 
-/**
- * One row on the shared column grid, so a total lands directly above the rows
- * it sums. Padding is computed on the bare string, before painting.
- *
- * The bar shares the label's colour rather than taking one of its own: it is the
- * same fact as the numbers to its right, said in width instead of digits, and a
- * second hue would have claimed it was a third thing.
- *
- * @param name Left-hand label: a bucket, a module or a file.
- * @param d Indentation depth.
- * @param t The counts to show.
- * @param share The bar, or "" for a row that is its own reference.
- * @param nameC SGR parameters for the label and its bar.
- * @param numC SGR parameters for the added/modified/removed columns.
- * @param netC SGR parameters for the net column.
- */
 function txRow(
   name: string,
   d: number,
@@ -410,38 +870,6 @@ function txRow(
   );
 }
 
-/**
- * The SGR parameters a row at depth `d` takes.
- *
- * Weight follows depth, never kind. Every row at a group's first level is a
- * term of that group's total, whether it is a module of six files or a file
- * standing alone — so they have to look alike. Bolding the modules only made
- * "add up the bold ones" come to 27 where the total above said 44.
- *
- * It fades as the rollup goes down, and the fade has to be brightness, not
- * thickness: bold and plain are the same white, so a sub-module read as level
- * with the module above it.
- *
- * The ramp is one stop per level, spread over the depth this diff actually
- * reaches — clamped to `maxdepth`, the descent cap and so the most stops it
- * could ever need. A report going two levels deep gets the two ends of the ramp
- * rather than its first two shades, which is the whole contrast available
- * instead of a fraction of it.
- *
- * It runs 255 down to 247 of the 232-255 greyscale block, and stops there
- * rather than at the bottom because terminals commonly enforce a minimum
- * contrast against the background: measured here, 247 through 235 all render as
- * one grey. A ramp reaching past that floor spends its stops on shades the
- * reader cannot tell apart, which is worse than a shorter ramp — it looks like
- * the levels are not distinguished at all.
- *
- * 256 colours are what any of this needs. The base attributes distinguish two
- * steps, so 8 and 16 get bold then dim for everything below. Light to dark
- * assumes a dark terminal; NO_COLOR is the way out of that assumption.
- *
- * @param d The row's depth.
- * @param span The deepest level the whole report reaches.
- */
 function weight(d: number, span: number) {
   const i = Math.min(d, span);
   const n = span < 1 ? 1 : span;
@@ -450,21 +878,6 @@ function weight(d: number, span: number) {
   return `38;5;${255 - Math.round((i * 8) / n)}`;
 }
 
-/**
- * Paint one node of the rollup.
- *
- * The whole row takes its level shade, counts included. Holding the counts at
- * one grey flattened the rows: the only thing separating two levels was the
- * left edge of each line, over a band that a contrast floor keeps narrow.
- * Fading the row entire spends that band across its full width.
- *
- * A module row carries no file count — the files are listed directly under it,
- * so it only restated something already on screen.
- *
- * @param node The node to render.
- * @param span The deepest level the whole report reaches.
- * @param total The bucket total the bar is a share of.
- */
 function txNode(node: Node, span: number, total: number) {
   if (node.t === "x")
     return paint("2", `${"  ".repeat(node.d + 2)}… and ${node.n} more`);
@@ -474,8 +887,6 @@ function txNode(node: Node, span: number, total: number) {
   return txRow(name, node.d + 1, t, bar(t.c, total), w, w, w);
 }
 
-// The bucket row carries no bar: it is the denominator every bar under it is a
-// share of, so its own would be a full column on every group, saying nothing.
 const txGroup = (g: Group) =>
   txRow(
     `${g.b} · ${g.c} lines touched`,
@@ -503,22 +914,17 @@ const R = diff.removed ?? {};
  */
 function tally(sec: ClocSection | undefined) {
   const t = { source: 0, tests: 0, config: 0 };
-  for (const [path, v] of Object.entries(sec ?? {}))
+  for (const [path, v] of Object.entries(sec ?? {})) {
+    if (isExcluded(path)) continue;
     t[bucketOf(path)] += v?.code ?? 0;
+  }
   return t;
 }
 
 const tAdded = tally(diff.added);
 const tMod = tally(diff.modified);
 const tRem = tally(diff.removed);
-// cloc classifies every line as code, comment or blank. The bucket rows above
-// count code; these two carry the rest, so the summary accounts for the whole
-// diff instead of showing a subtotal that reads like a total.
-/**
- * The SUM row for one line class, across the three diff sections.
- *
- * @param k The cloc line class to read.
- */
+
 function lineClass(k: "comment" | "blank") {
   return {
     a: diff.SUM?.added?.[k] ?? 0,
@@ -530,48 +936,30 @@ function lineClass(k: "comment" | "blank") {
 const comments = lineClass("comment");
 const blanks = lineClass("blank");
 
-// The modules the base already had, keyed the way the rollup keys its top level.
-// A family none of whose files existed there is new: the branch created it
-// rather than grew it, and the net net leaves it out.
+// The modules the base already had, keyed the way the rollup keys modules.
 const baseModules = new Set(
   readFileSync(baseTree, "utf8")
     .split("\n")
     .filter((l) => l !== "")
-    .map((l) => {
-      const { pre, s } = segs(l);
-      return pre + s[0];
-    }),
+    .map(moduleKey),
 );
 
-// Weight is lines touched, not net. The report asks who carries the work, and a
-// rewrite that removes as much as it adds is work — ranking by net would file a
-// 300-line deletion below six one-line additions.
 const paths = [
   ...new Set([...Object.keys(A), ...Object.keys(M), ...Object.keys(R)]),
-];
+].filter((f) => !isExcluded(f));
+
 const files = paths
   .map((f) => {
     const a = A[f]?.code ?? 0;
     const m = M[f]?.code ?? 0;
     const r = R[f]?.code ?? 0;
     const sg = segs(f);
-    const fresh = !baseModules.has(sg.pre + sg.s[0]);
+    const fresh = !baseModules.has(moduleKey(f));
     return { f, b: bucketOf(f), a, m, r, n: a - r, c: a + m + r, fresh, ...sg };
   })
   .filter((row) => row.c > 0)
   .sort((x, y) => y.c - x.c || x.f.localeCompare(y.f));
 
-// Grouped by bucket, source first: whether a branch grew by product code or by
-// test code is the first thing a reader wants, and interleaving the two by size
-// makes them read that off a mixed list.
-/**
- * The net net of a bucket: its net with the new modules left out, so it answers
- * how much the code that was already there grew. A branch that lands a feature
- * as a module of its own and barely touches the rest reads small here however
- * large its net.
- *
- * @param b The bucket to sum.
- */
 const netnet = (b: Bucket) =>
   files
     .filter((row) => row.b === b && !row.fresh)
@@ -588,16 +976,6 @@ const groups = (["source", "tests", "config"] as const)
 // The concentration sentence
 // ---------------------------------------------------------------------------
 
-/**
- * A flat list of every file answers "who carries what" by drowning it. The
- * module rollup answers it; this answers it in one sentence, so the full rollup
- * can stay folded away.
- *
- * It is measured on source: that is the bucket the reader is weighing. With
- * none, the whole diff is scaffolding and the count says so. The denominator is
- * source lines touched — always positive, so the percentage means the same
- * thing on a branch that mostly deletes.
- */
 function concentration() {
   const src = files.filter((row) => row.b === "source");
   if (src.length === 0) return `${files.length} files, none of them source`;
@@ -605,8 +983,6 @@ function concentration() {
   const mods = entries(src, 0);
   const share = (n: number) => (churn > 0 ? Math.round((100 * n) / churn) : 0);
   const modshare = share(mods[0]?.c ?? 0);
-  // A module of one file is named by that file: the rollup has nothing to add
-  // over the row it stands for, and the extension is information.
   const heaviest = mods[0].rows.length === 1 ? mods[0].rows[0].f : mods[0].key;
   if (mods.length > 1 && modshare >= 40)
     return `${heaviest} carries ${modshare}% of the ${churn} source lines touched`;
@@ -620,11 +996,6 @@ function concentration() {
 // The two halves of the report, built once
 // ---------------------------------------------------------------------------
 
-// The bucket totals answer "how big", the rollup answers "where". Each block is
-// aligned within itself, so a column reads straight down it — but the two grids
-// are not shared and the numbers do not line up across them: a rollup row spends
-// its first 45 columns on a name and a share bar, which the summary has neither
-// of. Widening the summary to match would have indented it under nothing.
 const head = `  ${rpad("", 10)}${lpad("added", 10)}${lpad("modified", 10)}${lpad("removed", 10)}${lpad("net", 11)}${lpad("net net", 11)}`;
 const summary = [
   paint("2", head),
@@ -652,22 +1023,13 @@ const summary = [
 ];
 
 const sections = groups.map((g) => ({ g, ns: tree(g.rows, 0, 0, null) }));
-// The ramp spans the depth actually reached, across every bucket, so one shade
-// means one level everywhere in the report.
 const span = Math.max(0, ...sections.flatMap((s) => s.ns.map((n) => n.d)));
-// A blank line ahead of every group: it separates the buckets from each other
-// and, on the first one, lifts the whole section off the sentence above it.
 const detail = sections.flatMap(({ g, ns }) => [
   "",
   txGroup(g),
   ...ns.map((n) => txNode(n, span, g.c)),
 ]);
 
-// Markdown is that same block, fenced. A table bought one thing a fence cannot
-// hold — a link from each file to its diff anchor — and cost a second renderer,
-// a depth capped at two levels because a table cell has no indentation, and a
-// layout free to drift from the terminal one. The link never rendered: it needs
-// a PR URL, and nothing posts this comment yet.
 const perModule =
   groups.length === 0
     ? ["_cloc recognised none of the changed files — no per-module breakdown._"]

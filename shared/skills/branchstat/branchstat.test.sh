@@ -41,7 +41,7 @@ debar(){ sed 's/[^ -~]//g'; }
 # bucket <path> <expected> [why]
 bucket(){
   local got
-  got="$(echo "$1" | bash "$script" --classify | cut -d' ' -f1)"
+  got="$(echo "$1" | bash "$script" --no-config --classify | cut -d' ' -f1)"
   if [ "$got" = "$2" ]; then
     pass "${3:-$1} → $2"
   else
@@ -63,19 +63,11 @@ bucket src/App.test.ts tests
 bucket src/App.scene.browser.test.ts tests "a dotted test suffix still reads as a test"
 bucket e2e/scenario.spec.ts tests
 bucket e2e/gestures.ts tests "an e2e helper is test code"
-bucket src/App.stories.tsx tests "Storybook never ships"
-bucket .storybook/preview.tsx tests
+bucket tests/unit.py tests "generic tests/ directory"
 bucket .claude/hooks/memory-write-guard.test.sh tests
 bucket src/__tests__/legacy.ts tests
 
-bucket package.json config
-bucket tsconfig.json config
-bucket vite.config.ts config
-bucket vite.config.mcp-app.ts config "a suffixed config is still a config"
-bucket eslint.config.ts config
-bucket lint-staged.config.mjs config
 bucket .prettierrc.json config
-bucket bench.json config "the bench harness's knobs, at the repo root"
 bucket branchstat.json config "what a repo disowns as product code, at its root"
 bucket .claude/settings.json config "Claude Code's own settings still belong there"
 bucket .github/workflows/release.yml config
@@ -84,22 +76,101 @@ bucket .husky/pre-commit config
 bucket .gitignore config
 bucket packages/www/.gitignore config "a nested dotfile counts too"
 bucket .env.development config
+bucket .env.test config "dotfile without trailing dot after test stays config"
 bucket deploy/config.toml config
+bucket .github/workflows/chromatic.yml config "CI workflow stays config"
 
-# Tests win over config where both match: these exist only because we test.
-bucket playwright.config.ts tests "test tooling beats config"
-bucket vitest.browser.config.ts tests "test tooling beats config"
-bucket src/vitest-browser.setup.ts tests
-bucket chromatic.config.json tests
-bucket .github/workflows/chromatic.yml config "but a CI workflow stays CI"
+bucket pnpm-lock.yaml excluded "universal lockfile suffix"
+bucket Cargo.lock excluded "universal .lock extension"
+bucket README.md excluded "prose excluded by default"
+bucket docs/guide.mdx excluded "docs tree excluded by default"
 
 # --classify answers alone, but it is not a positional special case: it parses
 # like every other flag, wherever the caller puts it. It used to be read off $1
 # only, so anything before it died on "unknown option".
-anywhere="$(echo src/App.tsx | bash "$script" --md --classify)"
+anywhere="$(echo src/App.tsx | bash "$script" --md --no-config --classify)"
 [ "$anywhere" = "source src/App.tsx" ] &&
   pass "--classify: parses in any position" ||
   fail "--classify: parses in any position — got [$anywhere]"
+
+# ── Custom branchstat.json, extends, defaults:false, precedence ───────────────
+cfg_suite="$(mktemp -d)"
+
+cat > "$cfg_suite/branchstat.json" <<'EOF'
+{
+  "exclude": ["baseline/results/", "*.pbxproj", "/root-only/"],
+  "tests": ["*Test.kt", "*Tests.swift", "androidTest/", "src/test/"],
+  "config": ["*.gradle", "*.gradle.kts", "*.plist", "AndroidManifest.xml", "*.config.*"],
+  "source": ["scripts/special.config.ts"]
+}
+EOF
+
+bucket_cfg(){
+  local got
+  got="$(echo "$2" | bash "$script" --config "$1" --classify | cut -d' ' -f1)"
+  if [ "$got" = "$3" ]; then
+    pass "${4:-$2} → $3"
+  else
+    fail "${4:-$2} — expected [$3], got [$got]"
+  fi
+}
+
+bucket_cfg "$cfg_suite/branchstat.json" mobile/core/src/test/kotlin/PushCryptoTest.kt tests "kotlin test via config"
+bucket_cfg "$cfg_suite/branchstat.json" mobile/ios-core/Tests/PineCoreTests/PushCryptoTests.swift tests "swift test via config"
+bucket_cfg "$cfg_suite/branchstat.json" mobile/android/app/src/androidTest/java/LibWebRtcTest.kt tests "androidTest dir via config"
+bucket_cfg "$cfg_suite/branchstat.json" mobile/android/app/build.gradle config "gradle build via config"
+bucket_cfg "$cfg_suite/branchstat.json" mobile/ios/App/Info.plist config "Info.plist via config"
+bucket_cfg "$cfg_suite/branchstat.json" mobile/android/app/src/main/AndroidManifest.xml config "AndroidManifest via config"
+bucket_cfg "$cfg_suite/branchstat.json" mobile/ios/App/App.xcodeproj/project.pbxproj excluded "pbxproj excluded via config"
+bucket_cfg "$cfg_suite/branchstat.json" baseline/results/t00.json excluded "nested dir excluded via config"
+bucket_cfg "$cfg_suite/branchstat.json" root-only/a.ts excluded "root-anchored /dir/ excludes at root"
+bucket_cfg "$cfg_suite/branchstat.json" nested/root-only/a.ts source "root-anchored /dir/ leaves nested alone"
+bucket_cfg "$cfg_suite/branchstat.json" scripts/special.config.ts source "source rescue overrides config"
+bucket_cfg "$cfg_suite/branchstat.json" vite.config.ts config "*.config.* matches config"
+bucket_cfg "$cfg_suite/branchstat.json" mobile/android/app/src/main/java/MainActivity.kt source "product kotlin stays source"
+
+# extends: directory target (resolves <dir>/branchstat.json) + child additive rules
+mkdir -p "$cfg_suite/apps/child"
+cat > "$cfg_suite/apps/child/branchstat.json" <<'EOF'
+{
+  "extends": "../..",
+  "exclude": ["lang/fr.json"],
+  "tests": ["*.stories.*"]
+}
+EOF
+bucket_cfg "$cfg_suite/apps/child" mobile/android/app/build.gradle config "extends dir: inherits parent config"
+bucket_cfg "$cfg_suite/apps/child" src/Card.stories.tsx tests "extends dir: adds child test pattern"
+bucket_cfg "$cfg_suite/apps/child" lang/fr.json excluded "extends dir: adds child exclude"
+bucket_cfg "$cfg_suite/apps/child" lang/en.json source "extends dir: keeps non-excluded sibling"
+
+# defaults: false drops built-in defaults completely
+cat > "$cfg_suite/minimal.json" <<'EOF'
+{
+  "defaults": false,
+  "tests": ["*_test.go"]
+}
+EOF
+bucket_cfg "$cfg_suite/minimal.json" README.md source "defaults:false stops excluding markdown"
+bucket_cfg "$cfg_suite/minimal.json" src/App.test.ts source "defaults:false drops built-in *.test.*"
+bucket_cfg "$cfg_suite/minimal.json" pkg/foo_test.go tests "defaults:false keeps explicit rules"
+
+# extends cycle and missing target fail loudly (exit 2)
+printf '{ "extends": "./b.json" }\n' > "$cfg_suite/a.json"
+printf '{ "extends": "./a.json" }\n' > "$cfg_suite/b.json"
+cycle_err="$(echo x.ts | bash "$script" --config "$cfg_suite/a.json" --classify 2>&1)"
+cycle_status=$?
+[ "$cycle_status" = "2" ] && case "$cycle_err" in *cycle*) true ;; *) false ;; esac &&
+  pass "extends: cycle fails with exit 2" ||
+  fail "extends: cycle fails with exit 2 — got status $cycle_status [$cycle_err]"
+
+printf '{ "extends": "./does-not-exist.json" }\n' > "$cfg_suite/broken.json"
+missing_err="$(echo x.ts | bash "$script" --config "$cfg_suite/broken.json" --classify 2>&1)"
+missing_status=$?
+[ "$missing_status" = "2" ] && case "$missing_err" in *"not found"*) true ;; *) false ;; esac &&
+  pass "extends: missing target fails with exit 2" ||
+  fail "extends: missing target fails with exit 2 — got status $missing_status [$missing_err]"
+
+rm -rf "$cfg_suite"
 
 # ── Renderers ────────────────────────────────────────────────────────────────
 # A throwaway repo with one file per bucket, so both renderings have something
@@ -123,7 +194,7 @@ if command -v cloc > /dev/null; then
     printf 'export const p = 1\n' > Plane.ts
     printf 'export const b = 2\n' > b.ts
     printf 'test("a", () => {})\n' > Plane.test.ts
-    printf '{ "name": "x" }\n' > package.json
+    printf 'name = "x"\n' > config.toml
     # Excluded from the breakdown, counted by the total: the two numbers have to
     # be able to disagree for either assertion below to mean anything.
     for i in $(seq 5); do printf 'prose %s\n' "$i"; done > README.md
@@ -658,6 +729,69 @@ if command -v cloc > /dev/null; then
   esac
   has "1 file changed, 2 insertions(+) · as GitHub counts it" "$stacked" \
     "local base: the total is measured from the parent branch"
+
+  # ── rollup: "dir" + custom buckets + net net + init scan ────────────────────
+  dir_wrap="$(mktemp -d)"
+  printf '{ "config": ["*.gradle"] }\n' > "$dir_wrap/branchstat.json"
+  dir_repo="$dir_wrap/repo"
+  mkdir -p "$dir_repo"
+  (
+    cd "$dir_repo" || exit 1
+    git init -q . && git branch -M main
+    mkdir -p mobile/android/app/src/main/java/dev/pmndre/pine src/daemon
+    printf 'fun old() {}\n' > mobile/android/app/src/main/java/dev/pmndre/pine/MainActivity.kt
+    printf 'export const base = 1\n' > src/daemon/routes.ts
+    git add -A && git -c user.email=t@t -c user.name=t commit -q -m base
+
+    cat > branchstat.json <<'EOF'
+{
+  "rollup": "dir",
+  "tests": ["*Test.kt", "*Tests.swift"],
+  "config": ["*.gradle", "*.plist"]
+}
+EOF
+    mkdir -p mobile/ios/App/App mobile/core/src/test/kotlin
+    for i in $(seq 10); do printf 'fun a%s() {}\n' "$i"; done >> mobile/android/app/src/main/java/dev/pmndre/pine/MainActivity.kt
+    for i in $(seq 5); do printf 'fun b%s() {}\n' "$i"; done > mobile/android/app/src/main/java/dev/pmndre/pine/LibWebRtc.kt
+    for i in $(seq 6); do printf 'let s%s = %s\n' "$i" "$i"; done > mobile/ios/App/App/PushCrypto.swift
+    printf 'fun testPush() {}\n' > mobile/core/src/test/kotlin/PushCryptoTest.kt
+    printf 'plugins { id("app") }\n' > mobile/android/app/build.gradle
+    git add -A && git -c user.email=t@t -c user.name=t commit -q -m feat
+  )
+
+  # --classify automatically picks up repo branchstat.json
+  auto_cls="$(cd "$dir_repo" && echo mobile/core/src/test/kotlin/PushCryptoTest.kt | bash "$script" --classify)"
+  [ "$auto_cls" = "tests mobile/core/src/test/kotlin/PushCryptoTest.kt" ] &&
+    pass "--classify: auto-loads repo branchstat.json" ||
+    fail "--classify: auto-loads repo branchstat.json — got [$auto_cls]"
+
+  dir_out="$(cd "$dir_repo" && bash "$script" main~1)"
+  has "mobile" "$dir_out" "rollup dir: groups mobile/android and mobile/ios under mobile"
+  has "MainActivity.kt" "$dir_out" "rollup dir: lists kotlin source files"
+  has "PushCryptoTest.kt" "$dir_out" "rollup dir: buckets kotlin tests under tests"
+  has "build.gradle" "$dir_out" "rollup dir: buckets gradle under config"
+  # 10 + 5 lines added in existing android dir (net net = +15); 6 lines in brand-new ios dir (excluded from net net)
+  has "+21        +15" "$dir_out" "rollup dir: net net excludes newly created directory"
+
+  # init scan reports repo root, parent branchstat.json candidate, rollup hint and suspects
+  init_out="$(cd "$dir_repo" && bash "$script" init)"
+  has "[branchstat init]" "$init_out" "init: emits header"
+  has "Rollup hint: \"dir\"" "$init_out" "init: suggests dir rollup for folder-structured repo"
+  has ".." "$init_out" "init: detects parent branchstat.json candidate"
+
+  # defaults: false with empty excludes still runs cloc cleanly
+  empty_ex="$(mktemp -d)"
+  (
+    cd "$empty_ex" || exit 1
+    git init -q . && git branch -M main
+    git -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
+    printf '{ "defaults": false }\n' > branchstat.json
+    printf 'export const x = 1\n' > app.ts
+    git add -A && git -c user.email=t@t -c user.name=t commit -q -m work
+  )
+  empty_out="$(cd "$empty_ex" && bash "$script" main~1)"
+  has "app.ts" "$empty_out" "defaults:false with no excludes runs cloc cleanly"
+  rm -rf "$dir_wrap" "$empty_ex"
 
 else
   echo "  (cloc absent — renderer smoke tests skipped)"
