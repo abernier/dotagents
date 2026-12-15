@@ -13,6 +13,8 @@ Never hand-code standalone HTML/CSS approximations of an existing app's sidebar,
 
 - Mount a temporary entrypoint inside the repo's own dev bundle (Vite/Next/Storybook) that imports the real shell, navigation metadata, theme stylesheet, and feature components.
 - Check existing Storybook stories, preview harnesses, and bridge stubs first so store seeding and platform globals match real runtime shapes (no ad-hoc guessing).
+- **Reuse and disable rather than branching**: when a mode or context restricts an existing surface (read-only view, offline state, locked setting), keep the real component in place with its controls disabled instead of branching into a bespoke stripped-down variant or ad-hoc chrome.
+- **One place per job**: every status, setting, or action has one canonical home in the app, never echoed in two places at once (for instance, do not repeat connection state or read-only cues across header, banner, and footer).
 - Type-check the temporary entrypoint before capturing.
 
 ## 2. Mobile + Desktop side by side
