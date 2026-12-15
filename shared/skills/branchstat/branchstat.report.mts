@@ -610,6 +610,19 @@ if (bools.has("init-scan")) {
         : `  ${key} (${list.length} files, e.g. ${list[0]})`,
     );
 
+  const deadGlobs: string[] = [];
+  if (configPath && existsSync(configPath)) {
+    const localRaw = parseRawConfig(resolveConfigTarget(configPath));
+    for (const field of ["exclude", "tests", "config", "source"] as const) {
+      for (const pattern of localRaw[field] ?? []) {
+        const re = globToRegExp(pattern);
+        if (!tracked.some((f) => re.test(f))) {
+          deadGlobs.push(`${field}: ${pattern}`);
+        }
+      }
+    }
+  }
+
   const out: string[] = [
     `[branchstat init] ${rootDir}`,
     `Tracked files: ${tracked.length}`,
@@ -620,6 +633,15 @@ if (bools.has("init-scan")) {
     configPath && existsSync(configPath)
       ? readFileSync(configPath, "utf8").trimEnd()
       : "  (none)",
+    ...(configPath && existsSync(configPath)
+      ? [
+          "",
+          `Unmatched local globs (${deadGlobs.length} matching 0 tracked files):`,
+          ...(deadGlobs.length > 0
+            ? deadGlobs.map((g) => `  ${g}`)
+            : ["  (none)"]),
+        ]
+      : []),
     "",
     "Parent branchstat.json candidates (for extends):",
     ...(parentConfigs.length > 0
