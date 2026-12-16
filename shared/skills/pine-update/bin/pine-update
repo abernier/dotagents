@@ -54,7 +54,7 @@ function die(msg, code = 1) {
 function run(cmd, args, opts = {}) {
   const res = spawnSync(cmd, args, {
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [opts.input !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
     timeout: opts.timeout ?? 120_000,
     ...opts,
   });
@@ -450,7 +450,26 @@ open -a /Applications/Pine.app
 `.trim();
 }
 
-function updateRemoteMac(dev, zipPath) {
+function verifyInstalledMacVersion(dev, stdout, expectedVersion) {
+  const installed = stdout.split("\n").pop().trim();
+  if (!installed) {
+    return {
+      ok: false,
+      installed: dev.info.installed,
+      note: "install produced no version output",
+    };
+  }
+  if (expectedVersion && installed !== expectedVersion) {
+    return {
+      ok: false,
+      installed,
+      note: `version mismatch after install (got ${installed}, expected ${expectedVersion})`,
+    };
+  }
+  return { ok: true, installed, note: "updated" };
+}
+
+function updateRemoteMac(dev, zipPath, expectedVersion) {
   const remoteZip = `/tmp/${path.basename(zipPath)}`;
   const scp = run(
     "scp",
@@ -492,11 +511,10 @@ function updateRemoteMac(dev, zipPath) {
       note: `install failed: ${(ssh.stderr || ssh.stdout).split("\n")[0]}`,
     };
   }
-  const installed = ssh.stdout.split("\n").pop().trim();
-  return { ok: true, installed, note: "updated" };
+  return verifyInstalledMacVersion(dev, ssh.stdout, expectedVersion);
 }
 
-function updateLocalMac(dev, zipPath) {
+function updateLocalMac(dev, zipPath, expectedVersion) {
   const localZip = `/tmp/pine-update-${process.pid}-${path.basename(zipPath)}`;
   fs.copyFileSync(zipPath, localZip);
   const res = run("bash", ["-s"], {
@@ -510,8 +528,7 @@ function updateLocalMac(dev, zipPath) {
       note: `local install failed: ${(res.stderr || res.stdout).split("\n")[0]}`,
     };
   }
-  const installed = res.stdout.split("\n").pop().trim();
-  return { ok: true, installed, note: "updated" };
+  return verifyInstalledMacVersion(dev, res.stdout, expectedVersion);
 }
 
 function updateAndroid(dev, apkPath, reinstallOnMismatch) {
@@ -680,8 +697,8 @@ function main() {
         const zipPath = ensureAsset(opts.repo, release.tag, assetName, release.assets);
         process.stderr.write(`Updating ${d.name} (${d.dns}) to ${release.version}...\n`);
         outcome = d.isSelf
-          ? updateLocalMac(d, zipPath)
-          : updateRemoteMac(d, zipPath);
+          ? updateLocalMac(d, zipPath, release.version)
+          : updateRemoteMac(d, zipPath, release.version);
       }
     } else {
       const assetName = `Pine-${release.version}.apk`;
