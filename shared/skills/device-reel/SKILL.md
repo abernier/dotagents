@@ -173,10 +173,8 @@ recipe, with the manners of a guest on the user's machine:
     on macOS) and real wallpapers from system desktop pictures, and capture
     real background apps or isolated public browser windows (dismissing any
     consent or watch-history interstitials before snapshotting).
-  - **On non-host OSes** (e.g. Windows, Linux, iPadOS, or Android when
-    rendering from macOS): do not drop OS chrome to go fullscreen — use
-    authentic OS reference captures, sprites, and official app icons instead of
-    rough hand-drawn SVG approximations.
+  - **On mobile simulators & emulators (iOS/iPadOS via `xcrun simctl` on macOS, Android via headless `emulator` + `adb`)**: prefer headless simulators/emulators over physical phones, and always target the **latest stable OS runtime / Android system image** (check `xcrun simctl list runtimes` / `sdkmanager --list` and install the newest stable image if only an older AVD/simulator exists) so the filmed app always looks cutting-edge. Capture real OS chrome and native system surfaces (permission prompts, share sheets, notifications, system settings) directly on a headless throwaway simulator/emulator rather than mocking mobile chrome in HTML/SVG. Pin an explicit device ID (`<udid>` / `-s emulator-<port>`) so personal devices or connected physical phones are never touched; never background `xcrun simctl io <udid> recordVideo` with `&` in a non-interactive shell (POSIX ignores `SIGINT` on background jobs and leaves the recorder locked — spawn it directly from Node/Python and stop with `SIGINT`); normalize VFR simulator/emulator MP4 recordings to constant-frame-rate PNG sequences (`ffmpeg -i shot.mp4 -vf fps=<fps> ...`) before Blender, and shut down the simulator/emulator in cleanup.
+  - **On non-host desktop OSes** (e.g. Windows or Linux when rendering from macOS): do not drop OS chrome to go fullscreen — use authentic OS reference captures, sprites, and official app icons instead of rough hand-drawn SVG approximations.
   - Background windows should feel organically lived-in — large, varied in
     size, stacked and overlapping each other **underneath** the foreground app
     so only natural slices, corners, or headers peek out or clip off screen
