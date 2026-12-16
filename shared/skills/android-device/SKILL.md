@@ -5,6 +5,11 @@ description: Install or update an APK on an Android phone, and reach the phone w
 
 # Android device
 
+Prefer a headless Android Emulator on the latest stable system image whenever
+possible; reach for a physical phone only when an emulator cannot reproduce the
+path (e.g. real FCM delivery, hardware sensors, Play/release installs) or when
+explicitly asked.
+
 `adb-tailnet`, in this skill's `bin/`, finds a phone's wireless debugging port
 over Tailscale and connects to it; `adb-tailnet --help` and its header comment
 are the reference.
