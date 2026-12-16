@@ -25,6 +25,25 @@ and whether the app is already installed as a release build
   Services, hardware, release upgrade), or when installing a build signed with
   the matching release key.
 
+### Boot and drive an emulator headless
+
+```sh
+ADB="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
+EMU="${ANDROID_HOME:-$HOME/Library/Android/sdk}/emulator/emulator"
+"$EMU" -list-avds
+# Reuse a running emulator-* if present, otherwise boot headless:
+"$EMU" -avd <avd> -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect >/tmp/emu.log 2>&1 &
+# Wait for sys.boot_completed = 1, then install and inspect:
+"$ADB" -s emulator-5554 install -r <debug-apk>
+"$ADB" -s emulator-5554 shell pm grant <app-id> android.permission.POST_NOTIFICATIONS
+"$ADB" -s emulator-5554 shell cmd statusbar expand-notifications
+"$ADB" -s emulator-5554 exec-out screencap -p > shade.png
+"$ADB" -s emulator-5554 shell dumpsys notification --noredact
+```
+
+Leave an emulator running if it was already up before your task; only stop one
+you booted yourself (`adb -s <serial> emu kill`).
+
 ## Install a build
 
 1. **Find the phone.** Discover it at run time, every time: `adb devices -l`
