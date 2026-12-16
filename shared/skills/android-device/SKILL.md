@@ -1,6 +1,6 @@
 ---
 name: android-device
-description: Install or update an APK on an Android phone, and reach the phone with adb. Use when installing a build on a phone; when connecting adb over the network (wireless debugging, Tailscale); or when a phone shows `offline` or `unauthorized` in `adb devices`.
+description: Install or update an APK on an Android phone, choose between a real phone and a local emulator for debug verification, and reach the phone with adb. Use when installing a build on a phone; when verifying an Android change on device or emulator; when connecting adb over the network (wireless debugging, Tailscale); or when a phone shows `offline` or `unauthorized` in `adb devices`.
 ---
 
 # Android device
@@ -8,6 +8,22 @@ description: Install or update an APK on an Android phone, and reach the phone w
 `adb-tailnet`, in this skill's `bin/`, finds a phone's wireless debugging port
 over Tailscale and connects to it; `adb-tailnet --help` and its header comment
 are the reference.
+
+## Pick a target (emulator vs real phone)
+
+Before installing a debug build on a connected phone, check two things on each
+candidate: its API level (`adb -s <serial> shell getprop ro.build.version.sdk`)
+and whether the app is already installed as a release build
+(`dumpsys package <id>` — `flags=` without `DEBUGGABLE`).
+
+- **Prefer a matching-API local emulator** (`emulator -list-avds`) for debug
+  verification when a real phone either runs an older API level than the
+  feature under test (e.g. Android 16+ Live Updates need API 36+) or has a
+  release-signed install (debug `install -r` fails on signature mismatch, and
+  uninstalling wipes user data).
+- **Use a real phone** only when testing real-device capabilities (FCM/Play
+  Services, hardware, release upgrade), or when installing a build signed with
+  the matching release key.
 
 ## Install a build
 
