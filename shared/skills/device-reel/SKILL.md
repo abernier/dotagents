@@ -354,6 +354,17 @@ again. The end card is a shot like any other, last in the cut list. For a
 direct 2D delivery (without Blender), pass `--stage edit` (with optional
 `--size`, `--pad`, `--bg`) and inspect `reel-contact-sheet --stage edit --out sheet.jpg`.
 
+**Audio & subtle foley/SFX (optional, enabled whenever sound adds signal):**
+films may be delivered silent or with a stereo AAC 48 kHz audio track. Whenever
+the showcased feature produces sound (voice/TTS playback, alerts, audio UI) or
+benefits from subtle tactile feedback (keystrokes, taps, clicks, soft UI cues),
+capture the real application audio when possible and/or autonomously source
+royalty-free (CC0) or procedurally synthesize clean SFX aligned to interaction
+timestamps. Mix conservatively (loudness-normalized, subtle, never overpowering
+or clipping), and when compiling multiple clips into a single video preserve
+audio streams by padding silent clips/cards with silence and applying short
+audio crossfades matching the video transitions.
+
 Look at the sheet: each row is a shot, and the last tile of a row with the
 first tile of the next are the two sides of a cut. Then inspect **at least two
 full-resolution frames extracted directly from `<output>.mp4`** (tiny contact
