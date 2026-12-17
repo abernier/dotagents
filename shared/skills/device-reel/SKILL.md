@@ -411,6 +411,14 @@ entry has its author and licence, and the delivery matches the brief's
   film had a notable pre-render QA fix or post-release critique, without
   duplicating its asset link).
 
+## Compilation title cards & adaptive palettes (optional)
+
+Keep individual feature reels **title-free** (product UI from frame 0 for immediate visual hooks and clean composability). Add title cards only at multi-reel compilation time:
+
+- **Short-side motion typography & safe areas**: anchor all card type sizes to the short side `S = min(width, height)` with a metadata floor `>= 0.035 * S` (`>= 25px` at 720p, `>= 38px` at 1080p) so labels remain readable on mobile feeds. Budget copy at `~3 words/sec` (max 2 lines per block) and honor format title-safe zones (`90%` box on `16:9`, `6%` uniform margins on `1:1`/`4:5`, and universal vertical organic box `top 11.5%`, `bottom 22%`, `left 6%`, `right 12%` on `9:16` to clear social overlays). Never clip pixel-grid or geometric wordmarks vertically on static cards.
+- **Studio-to-palette seed extraction (Google MCU)**: when deriving a companion title-card palette from one or more 3D device reels, pool pixels equally across clips over only the outer `10-12%` peripheral studio border with a mid-light tone gate (`Y in [110, 235]`, relaxing to `[30, 235]` for dark studios) so dark inner UI and bezels do not contaminate the wall hue. Quantize with `@material/material-color-utilities` `QuantizerCelebi.quantize(pixels, 128)` and score with two-pass `Score.score`: pass a sentinel `fallbackColorARGB` and retry with `filter: false` when low-chroma architectural plaster (`C < 5`) would otherwise fall back to `#4285f4`.
+- **Static card assembly**: when feeding looped title-card PNGs into `ffmpeg` `xfade`, always pass `-framerate <fps>` *before* `-loop 1 -i card.png` so `ffmpeg` does not default to 25 fps and truncate tail frames.
+
 ## An external scripts archive
 
 The Blender side of steps 5 and 6 and the capture tooling of step 3 are
