@@ -121,6 +121,11 @@ open, in one message.
   Each item is `approved` by the user or `neutralised` in the capture.
 - `look` names a look of one of the look sources, or its web address. When
   the user names none, show them `reel-looks list` and let them pick.
+- When producing a series of films for one release of a multi-platform app,
+  balance device classes across **mobile**, **tablet**, and **desktop**, and
+  **start on mobile** whenever the first feature runs on mobile/responsive UI
+  (open on desktop only if the feature is strictly desktop-only, then take
+  mobile on the next compatible film, followed by tablet and desktop).
 
 Read the look's file; `reel-brief-check` reports a look that is missing,
 shadowed or behind an unreadable source. Where the brief and the look disagree (a duration outside the
@@ -173,7 +178,7 @@ recipe, with the manners of a guest on the user's machine:
     on macOS) and real wallpapers from system desktop pictures, and capture
     real background apps or isolated public browser windows (dismissing any
     consent or watch-history interstitials before snapshotting).
-  - **On mobile simulators & emulators (iOS/iPadOS via `xcrun simctl` on macOS, Android via headless `emulator` + `adb`)**: prefer headless simulators/emulators over physical phones, and always target the **latest stable OS runtime / Android system image** (check `xcrun simctl list runtimes` / `sdkmanager --list` and install the newest stable image if only an older AVD/simulator exists) so the filmed app always looks cutting-edge. Capture real OS chrome and native system surfaces (permission prompts, share sheets, notifications, system settings) directly on a headless throwaway simulator/emulator rather than mocking mobile chrome in HTML/SVG. Pin an explicit device ID (`<udid>` / `-s emulator-<port>`) so personal devices or connected physical phones are never touched; never background `xcrun simctl io <udid> recordVideo` with `&` in a non-interactive shell (POSIX ignores `SIGINT` on background jobs and leaves the recorder locked — spawn it directly from Node/Python and stop with `SIGINT`); normalize VFR simulator/emulator MP4 recordings to constant-frame-rate PNG sequences (`ffmpeg -i shot.mp4 -vf fps=<fps> ...`) before Blender, and shut down the simulator/emulator in cleanup.
+  - **On mobile & tablet simulators and emulators (iOS/iPadOS via `xcrun simctl` on macOS, Android phones/tablets via headless `emulator` + `adb`)**: prefer headless simulators/emulators over physical devices, and always verify and target the **latest available stable OS runtime / Android system image** (check `xcrun simctl list runtimes` / `sdkmanager --list` and install the newest stable runtime or phone/tablet system image if only an older AVD or simulator exists) so the filmed app is always showcased on the latest OS generation across phones, foldables, and tablets. Capture real OS chrome and native system surfaces (permission prompts, share sheets, notifications, system settings) directly on a headless throwaway simulator/emulator rather than mocking mobile/tablet chrome in HTML/SVG. Pin an explicit device ID (`<udid>` / `-s emulator-<port>`) so personal devices or connected physical phones are never touched; never background `xcrun simctl io <udid> recordVideo` with `&` in a non-interactive shell (POSIX ignores `SIGINT` on background jobs and leaves the recorder locked — spawn it directly from Node/Python and stop with `SIGINT`); normalize VFR simulator/emulator MP4 recordings to constant-frame-rate PNG sequences (`ffmpeg -i shot.mp4 -vf fps=<fps> ...`) before Blender, and shut down the simulator/emulator in cleanup.
   - **On non-host desktop OSes** (e.g. Windows or Linux when rendering from macOS): do not drop OS chrome to go fullscreen — use authentic OS reference captures, sprites, and official app icons instead of rough hand-drawn SVG approximations.
   - Background windows should feel organically lived-in — large, varied in
     size, stacked and overlapping each other **underneath** the foreground app
