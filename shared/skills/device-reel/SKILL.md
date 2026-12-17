@@ -360,7 +360,11 @@ the showcased feature produces sound (voice/TTS playback, alerts, audio UI) or
 benefits from subtle tactile feedback (keystrokes, taps, clicks, soft UI cues),
 capture the real application audio when possible and/or autonomously source
 royalty-free (CC0) or procedurally synthesize clean SFX aligned to interaction
-timestamps. Mix conservatively (loudness-normalized, subtle, never overpowering
+timestamps. Keep every UI/foley SFX (clicks, taps, keyboard keystrokes, toggles)
+**muted, damped, low-pitched, and discreet** — warm soft low-frequency thud
+(`~180–600 Hz`), strict low-pass rolloff (`<= 1 kHz`), quiet peak level
+(`-24` to `-20 dBFS`, sitting well underneath speech), never sharp, bright,
+clicky, or metallic. Mix conservatively (loudness-normalized, never overpowering
 or clipping), and when compiling multiple clips into a single video preserve
 audio streams by padding silent clips/cards with silence and applying short
 audio crossfades matching the video transitions.
