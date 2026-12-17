@@ -64,7 +64,7 @@ test(
     assert.equal(result.status, 0, result.stderr);
     assert.match(
       result.stdout,
-      /2 shots, 7 frames, 0\.23 s at 30 fps, no sound/,
+      /2 shots, 7 frames, 0\.12 s at 60 fps, no sound/,
     );
 
     const { video, audio } = probe(join(directory, "film.mp4"));
@@ -274,7 +274,7 @@ test(
     assert.equal(result.status, 0, result.stderr);
     assert.match(
       result.stdout,
-      /2 shots, 7 frames, 0\.23 s at 30 fps, no sound/,
+      /2 shots, 7 frames, 0\.12 s at 60 fps, no sound/,
     );
     const { video, audio } = probe(join(directory, "film-2d.mp4"));
     assert.equal(video.nb_read_frames, "7");
@@ -282,6 +282,30 @@ test(
     assert.equal(video.sample_aspect_ratio, "1:1");
     assert.equal(video.pix_fmt, "yuv420p");
     assert.equal(audio, 0);
+  },
+);
+
+test(
+  "custom fps in cuts.json overrides the 60 fps default",
+  { skip: noFfmpeg },
+  () => {
+    const { directory, assemble } = film();
+    writeCuts(
+      directory,
+      [
+        ["wide", 3],
+        ["detail", 4],
+      ],
+      30,
+    );
+    const result = assemble(["--out", "film-30.mp4"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /2 shots, 7 frames, 0\.23 s at 30 fps, no sound/,
+    );
+    const { video } = probe(join(directory, "film-30.mp4"));
+    assert.equal(video.r_frame_rate, "30/1");
   },
 );
 

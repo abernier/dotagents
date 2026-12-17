@@ -168,12 +168,13 @@ export function writeFrames(
  *
  * @param film The film's directory.
  * @param shots Each shot's name and length, in film order.
+ * @param fps Frame rate (defaults to 60).
  */
-export function writeCuts(film: string, shots: [string, number][]) {
+export function writeCuts(film: string, shots: [string, number][], fps = 60) {
   writeFileSync(
     join(film, "cuts.json"),
     JSON.stringify({
-      fps: 30,
+      fps,
       shots: shots.map(([name, frames]) => ({ name, frames })),
     }),
   );
