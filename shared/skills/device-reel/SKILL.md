@@ -1,6 +1,7 @@
 ---
 name: device-reel
 description: Make a film of an app running on 3D device models (phone, laptop, tablet) rendered in Blender, from a brief to a delivered file. Use when the user wants a product film, launch video or device mockup of their app; or when correcting, re-cutting or re-rendering one already under way.
+argument-hint: "[--fps <60|30>]"
 ---
 
 # Device reel
@@ -75,7 +76,7 @@ goes in a private source, with its origin in one line.
 
 ```
 <film>/brief.json                the brief
-<film>/cuts.json                 the cut list: {"fps": 30, "shots": [{"name": "wide", "frames": 105}]}
+<film>/cuts.json                 the cut list: {"fps": 60, "shots": [{"name": "wide", "frames": 210}]}
 <film>/shots/<name>/edit/        the screen footage of the shot (edit/<device>/ when it shows several screens)
 <film>/shots/<name>/shot.blend   the saved scene of the shot, running from frame 1
 <film>/shots/<name>/raw/         its ungraded frames, when a grade script is used
@@ -121,6 +122,10 @@ open, in one message.
   Each item is `approved` by the user or `neutralised` in the capture.
 - `look` names a look of one of the look sources, or its web address. When
   the user names none, show them `reel-looks list` and let them pick.
+- `delivery.fps` (overrideable via `--fps <n>`) defaults to **`60`** so short
+  UI transitions, spring curves, and scroll morphs (150–400 ms) render
+  smoothly across capture, Blender (`scene.render.fps`), and `cuts.json`. Lower
+  rates (e.g. `30`) remain supported when explicitly requested.
 - When producing a series of films for one release of a multi-platform app,
   balance device classes across **mobile**, **tablet**, and **desktop**, and
   **start on mobile** whenever the first feature runs on mobile/responsive UI
@@ -167,6 +172,23 @@ recipe, with the manners of a guest on the user's machine:
   on 16" laptops, `1440–1536×900–960` @2x on 13–14" laptops, `1376×1032` or
   `1480×924` @2x on tablets). Rely on closer camera framing for detail
   legibility rather than inflating UI scale artificially.
+- **Deterministic frame-rate & animation capture (default `60 fps`):** capture
+  and export screen footage at `delivery.fps` (default `60`, overrideable via
+  `--fps <n>`). Never record short UI transitions (150–400 ms CSS transitions,
+  spring panels, scroll morphs) with a wall-clock `Page.captureScreenshot`
+  loop: a single high-DPI PNG screenshot can take ~150–250 ms wall-clock,
+  causing the entire transition to finish between two frames. Either record
+  natively at target FPS (e.g. CDP `Page.startScreencast` or native simulator /
+  emulator recording normalized via `ffmpeg -vf fps=<fps>`) OR freeze the
+  browser animation clock via CDP `Animation.enable` +
+  `Animation.setPlaybackRate({ playbackRate: 0 })` and advance every running or
+  pending time-based animation in `document.getAnimations({ subtree: true })`
+  (strictly filtering `a.timeline === document.timeline` so progress-based
+  `ScrollTimeline`/`ViewTimeline` animations do not throw `TypeError`) by
+  `1000 / fps` ms per frame (calling `a.finish()` when reaching `endTime`),
+  awaiting one `requestAnimationFrame` before each screenshot. Verify
+  intermediate motion numerically on the captured frames rather than assuming a
+  transition was caught.
 - **Lived-in windowed desktop & authentic OS chrome (never hand-drawn or invented):**
   prefer framing the target app in a naturally proportioned OS window (matched
   to the device's OS chrome over an authentic wallpaper) instead of stretching
@@ -340,7 +362,9 @@ quantitatively (black floor `p1 <= 20`, dark-UI screen median `Y <= 48`, bright
 studio walls sculpted in `Y ~ 145–195` with `<= 2%` above `230/255`). Reject
 visibly fake or hand-drawn OS chrome (cartoonish Dock/taskbar icons, invented
 system widgets, or mock desktop apps on a host OS where real capture is
-available; authentic cross-OS reference assets pass). Deliver
+available; authentic cross-OS reference assets pass), and confirm via `ffprobe`
+that the assembled MP4 matches `delivery.fps` (default `60`) with genuine
+intermediate frames across animated transitions. Deliver
 the film's path with its length, the credits, and the real-vs-reproduced table.
 
 Done when the film exists, you have looked at every row and every cut of the
