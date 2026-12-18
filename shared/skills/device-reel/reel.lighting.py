@@ -53,6 +53,8 @@ LIGHTING_PATH = Path(__file__).resolve().parent / "lighting.json"
 ALLOWED_POLARITIES = ("dark", "light")
 ALLOWED_SIDES = ("left", "right")
 ALLOWED_SPEC_KEYS = frozenset(("profile", "side", "exposure_bias", "rim"))
+SCREEN_CAM_EMISSION_SCENE_KEY = "device_reel_screen_cam_emission"
+MIN_GLARE_THRESHOLD_MULTIPLIER = 1.15
 
 
 # ---------------------------------------------------------------------------
@@ -811,6 +813,141 @@ def _compute_screen_geometry(
     }
 
 
+def _store_scene_prop(scene: Any, key: str, value: float) -> None:
+    """Store a custom property on a Blender Scene (with attribute fallback for mocks)."""
+    try:
+        scene[key] = float(value)
+        return
+    except TypeError:
+        pass
+    try:
+        setattr(scene, key, float(value))
+    except (AttributeError, TypeError):
+        pass
+
+
+def _apply_object_transform(
+    point: tuple[float, float, float],
+    obj: Any,
+) -> tuple[float, float, float]:
+    """Transform a local-space 3D point into world space for a Blender object or mock."""
+    mw = getattr(obj, "matrix_world", None)
+    if mw is not None:
+        if mathutils is not None:
+            v = mw @ mathutils.Vector(point)
+            return (float(v.x), float(v.y), float(v.z))
+        try:
+            v = mw @ point
+            return (float(v[0]), float(v[1]), float(v[2]))
+        except TypeError:
+            pass
+        if hasattr(mw, "__len__") and len(mw) >= 3:
+            px, py, pz = point
+            return (
+                float(mw[0][0] * px + mw[0][1] * py + mw[0][2] * pz + mw[0][3]),
+                float(mw[1][0] * px + mw[1][1] * py + mw[1][2] * pz + mw[1][3]),
+                float(mw[2][0] * px + mw[2][1] * py + mw[2][2] * pz + mw[2][3]),
+            )
+    loc = _as_vec3(getattr(obj, "location", (0.0, 0.0, 0.0)))
+    sx, sy, sz = _as_vec3(getattr(obj, "scale", (1.0, 1.0, 1.0)))
+    return (loc[0] + point[0] * sx, loc[1] + point[1] * sy, loc[2] + point[2] * sz)
+
+
+def _detect_backdrop_front_y(
+    set_objects: Sequence[Any],
+    anchor: tuple[float, float, float],
+    device_scale: float,
+) -> float | None:
+    """Detect the front world-Y position of a close backdrop wall in `set_objects`.
+
+    Filters for raised geometry behind the rig anchor (`y > anchor.y + 0.05 * scale`
+    and `z > anchor.z + 0.35 * scale`), ignoring horizontal floors, slabs, and low
+    plinths while handling wall planes, thick wall boxes, and curved cycloramas.
+    """
+    min_y_gate = anchor[1] + 0.05 * device_scale
+    min_z_gate = anchor[2] + 0.35 * device_scale
+    closest_front_y: float | None = None
+
+    for obj in set_objects:
+        if obj is None:
+            continue
+        candidate_y: float | None = None
+
+        mesh = getattr(obj, "data", None)
+        verts = getattr(mesh, "vertices", None)
+        if verts is not None and len(verts) > 0:
+            raised_ys: list[float] = []
+            for v in verts:
+                co = getattr(v, "co", v)
+                _, wy, wz = _apply_object_transform(_as_vec3(co), obj)
+                if wz > min_z_gate and wy > min_y_gate:
+                    raised_ys.append(wy)
+            if raised_ys:
+                candidate_y = min(raised_ys)
+        else:
+            bbox = getattr(obj, "bound_box", None)
+            if bbox is not None and len(bbox) > 0:
+                corners = [_apply_object_transform(_as_vec3(c), obj) for c in bbox]
+                obj_min_y = min(c[1] for c in corners)
+                obj_max_z = max(c[2] for c in corners)
+                if obj_min_y > min_y_gate and obj_max_z > min_z_gate:
+                    candidate_y = obj_min_y
+            else:
+                loc = getattr(obj, "location", None)
+                if loc is not None:
+                    _, ly, lz = _as_vec3(loc)
+                    dims = getattr(obj, "dimensions", None)
+                    if dims is not None:
+                        _, dy, dz = _as_vec3(dims)
+                        obj_min_y = ly - 0.5 * abs(dy)
+                        obj_max_z = lz + 0.5 * abs(dz)
+                    else:
+                        obj_min_y = ly
+                        obj_max_z = lz
+                    if obj_min_y > min_y_gate and obj_max_z > min_z_gate:
+                        candidate_y = obj_min_y
+
+        if candidate_y is not None:
+            if closest_front_y is None or candidate_y < closest_front_y:
+                closest_front_y = candidate_y
+
+    return closest_front_y
+
+
+def _clamp_backdrop_light_y(
+    light_loc: tuple[float, float, float],
+    light_tgt: tuple[float, float, float],
+    *,
+    eff_size_x: float,
+    eff_size_y: float,
+    roll_deg: float,
+    backdrop_y: float,
+    device_scale: float,
+) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    """Keep a backdrop area light (including its tilted quad extent) in front of `backdrop_y`."""
+    fwd = _v_norm(_v_sub(light_tgt, light_loc))
+    z_axis = _v_scale(fwd, -1.0)
+    up_ref = (0.0, 0.0, 1.0) if abs(z_axis[2]) < 0.99 else (0.0, 1.0, 0.0)
+    x_axis = _v_norm(_v_cross(up_ref, z_axis))
+    y_axis = _v_norm(_v_cross(z_axis, x_axis))
+    if abs(roll_deg) > 1e-6:
+        c = math.cos(math.radians(roll_deg))
+        s = math.sin(math.radians(roll_deg))
+        rx = _v_add(_v_scale(x_axis, c), _v_scale(y_axis, s))
+        ry = _v_add(_v_scale(x_axis, -s), _v_scale(y_axis, c))
+        x_axis, y_axis = rx, ry
+    half_y = 0.5 * eff_size_x * abs(x_axis[1]) + 0.5 * eff_size_y * abs(y_axis[1])
+    clearance = max(0.10 * device_scale, half_y + 0.05 * device_scale)
+    max_y = backdrop_y - clearance
+    if light_loc[1] > max_y:
+        dy = max_y - light_loc[1]
+        return (
+            (light_loc[0], max_y, light_loc[2]),
+            (light_tgt[0], light_tgt[1] + dy, light_tgt[2]),
+        )
+    return light_loc, light_tgt
+
+
 def _check_compositor_glare_threshold(scene: Any, min_threshold: float) -> list[Any]:
     """Ensure any existing CompositorNodeGlare stays strictly above camera screen emission."""
     tree = getattr(scene, "compositing_node_group", None)
@@ -850,6 +987,7 @@ def apply_lighting_profile(
     screen_objects: Sequence[Any] | None = None,
     chassis_objects: Sequence[Any] | None = None,
     set_objects: Sequence[Any] | None = None,
+    backdrop_y: float | None = None,
     polarity: str | None = None,
     world_tint: Sequence[float] | None = None,
     exposure_bias: float | None = None,
@@ -917,6 +1055,12 @@ def apply_lighting_profile(
     screens = [o for o in (screen_objects or ()) if o is not None]
     chassis = [o for o in (chassis_objects or ()) if o is not None]
     sets = [o for o in (set_objects or ()) if o is not None]
+    if backdrop_y is not None:
+        effective_backdrop_y: float | None = _validate_finite_number(
+            backdrop_y, "backdrop_y", -1e6, 1e6
+        )
+    else:
+        effective_backdrop_y = _detect_backdrop_front_y(sets, anchor_v, scale)
     geom = _compute_screen_geometry(anchor_v, scale, x_sign, active_cam, screens)
 
     lights: list[Any] = []
@@ -952,20 +1096,33 @@ def apply_lighting_profile(
             eff_energy *= rim_scale
         light_loc = loc if raw_coords else pt(*loc)
         light_tgt = tgt if raw_coords else pt(*tgt)
+        eff_size_x = size_x * scale
+        eff_size_y = size_y * scale
+        eff_roll = roll_deg * x_sign
+        if role == "backdrop" and effective_backdrop_y is not None:
+            light_loc, light_tgt = _clamp_backdrop_light_y(
+                light_loc,
+                light_tgt,
+                eff_size_x=eff_size_x,
+                eff_size_y=eff_size_y,
+                roll_deg=eff_roll,
+                backdrop_y=effective_backdrop_y,
+                device_scale=scale,
+            )
         obj = _add_gradient_area_light(
             bpy_mod,
             rig_col,
             name,
             light_loc,
             light_tgt,
-            size_x=size_x * scale,
-            size_y=size_y * scale,
+            size_x=eff_size_x,
+            size_y=eff_size_y,
             energy=eff_energy,
             kelvin=kelvin,
             spread_deg=spread_deg,
             grad_axis=grad_axis,
             grad_stops=grad_stops,
-            roll_deg=roll_deg * x_sign,
+            roll_deg=eff_roll,
             visible_diffuse=visible_diffuse,
             visible_glossy=visible_glossy,
             visible_transmission=visible_transmission,
@@ -1108,7 +1265,7 @@ def apply_lighting_profile(
                 width=0.36,
                 height=0.75,
             )
-        # 6. Ultra-subtle diagonal glass sweep via INCLUDE Light Linking on screen alone
+        # 6. Ultra-subtle diagonal glass sweep via INCLUDE Light Linking on all screens
         if screens:
             sweep_loc = _v_add(geom["p_ul"], _v_scale(geom["refl_ul"], 1.45 * scale))
             add_light(
@@ -1126,7 +1283,7 @@ def apply_lighting_profile(
                 visible_diffuse=False,
                 visible_glossy=True,
                 visible_transmission=False,
-                include_only_objs=[screens[0]],
+                include_only_objs=screens,
                 role="sweep",
                 raw_coords=True,
             )
@@ -1423,17 +1580,22 @@ def apply_lighting_profile(
             raw_coords=True,
         )
 
+    _store_scene_prop(scene, SCREEN_CAM_EMISSION_SCENE_KEY, resolved["cam_emission"])
+
     adjusted_glare: list[Any] = []
     if update_compositor_glare:
-        adjusted_glare = _check_compositor_glare_threshold(
-            scene, resolved["glare_threshold"]
+        min_glare_threshold = max(
+            float(resolved["glare_threshold"]),
+            MIN_GLARE_THRESHOLD_MULTIPLIER * float(resolved["cam_emission"]),
         )
+        adjusted_glare = _check_compositor_glare_threshold(scene, min_glare_threshold)
 
     result = copy.deepcopy(resolved)
     result.update(
         {
             "anchor": anchor_v,
             "device_scale": scale,
+            "backdrop_y": effective_backdrop_y,
             "collection": rig_col,
             "world": world,
             "lights": lights,
@@ -1453,6 +1615,7 @@ def configure_screen_material(
     material_or_obj: Any,
     profile_or_exposure: str | dict[str, Any] | float | None = None,
     *,
+    scene: Any = None,
     image: Any = None,
     image_path: str | Path | None = None,
     exposure: float | None = None,
@@ -1617,6 +1780,12 @@ def configure_screen_material(
 
     nt.links.new(_get_socket(tex.outputs, "Color"), _get_socket(bsdf.inputs, "Emission Color"))
     nt.links.new(_get_socket(bsdf.outputs, "BSDF"), _get_socket(out.inputs, "Surface"))
+
+    if scene is not None:
+        _store_scene_prop(scene, SCREEN_CAM_EMISSION_SCENE_KEY, cam_emission)
+        _check_compositor_glare_threshold(
+            scene, MIN_GLARE_THRESHOLD_MULTIPLIER * cam_emission
+        )
 
     return {
         "material": mat,

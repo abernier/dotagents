@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,8 @@ except ImportError:  # pragma: no cover - exercised outside Blender
     bpy = None
 
 CAMERAS_PATH = Path(__file__).resolve().parent / "cameras.json"
+SCREEN_CAM_EMISSION_SCENE_KEY = "device_reel_screen_cam_emission"
+SCREEN_GLARE_THRESHOLD_MULTIPLIER = 1.15
 
 
 def _load_catalog(path: Path = CAMERAS_PATH) -> dict[str, dict[str, Any]]:
@@ -81,6 +84,26 @@ def _get_socket(collection: Any, name: str) -> Any:
             if getattr(sock, "name", None) == name:
                 return sock
         raise KeyError(name)
+
+
+def _read_scene_screen_cam_emission(scene: Any) -> float | None:
+    """Read screen camera emission stored by `reel.lighting.py` on `scene`, if any."""
+    raw: Any = None
+    getter = getattr(scene, "get", None)
+    if callable(getter):
+        raw = getter(SCREEN_CAM_EMISSION_SCENE_KEY)
+    else:
+        try:
+            raw = scene[SCREEN_CAM_EMISSION_SCENE_KEY]
+        except (KeyError, TypeError):
+            raw = getattr(scene, SCREEN_CAM_EMISSION_SCENE_KEY, None)
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return val if math.isfinite(val) and val > 0.0 else None
 
 
 def _configure_glare(glare_node: Any, glare: dict[str, Any]) -> None:
@@ -179,7 +202,14 @@ def _apply_compositor(scene: Any, profile: dict[str, Any]) -> Any:
 
     rl = tree.nodes.new("CompositorNodeRLayers")
     glare = tree.nodes.new("CompositorNodeGlare")
-    _configure_glare(glare, profile["glare"])
+    glare_cfg = dict(profile["glare"])
+    screen_cam_emission = _read_scene_screen_cam_emission(scene)
+    if screen_cam_emission is not None:
+        glare_cfg["threshold"] = max(
+            float(glare_cfg["threshold"]),
+            SCREEN_GLARE_THRESHOLD_MULTIPLIER * screen_cam_emission,
+        )
+    _configure_glare(glare, glare_cfg)
 
     tree.links.new(_get_socket(rl.outputs, "Image"), _get_socket(glare.inputs, "Image"))
     last_node = glare
