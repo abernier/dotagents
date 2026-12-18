@@ -72,6 +72,32 @@ To write a look, copy `looks/TEMPLATE.md` to `<name>.md` in the source it
 belongs to and give every field a value. A recipe that is someone else's
 goes in a private source, with its origin in one line.
 
+## Camera profiles (optional)
+
+`cameras.json` beside this file ships 4 opt-in macro/product cinema profiles
+(plus `none` for raw/disabled). A camera profile **only** configures physical
+optics (sensor width, focal length, DoF aperture/blades, linear GPU compositor
+Fog Glow & optional Lens Dispersion) and ffmpeg film finish (vignette, grain,
+BT.709 tags) — it **never** alters camera placement, framing, or motion.
+
+| Slug | Camera + lens | Optics | Character |
+| --- | --- | --- | --- |
+| `alexa35-master-macro` | ARRI Alexa 35 · Zeiss Master Macro 100mm | 27.99 mm, 100 mm, f/5.6, 9 blades | Clinical flat-field S35, zero CA, subtle luma grain |
+| `hasselblad-xcd-120-macro` | Hasselblad X2D · XCD 120mm f/3.5 Macro | 43.8 mm, 120 mm, f/4.5, 9 blades | Medium-format separation, zero CA, ultra-fine grain |
+| `leica-apo-75` | Leica SL · APO-Summicron-SL 75mm | 36.0 mm, 75 mm, f/4.0, 11 blades | Editorial contrast, creamy 11-blade bokeh, mild vignette |
+| `cooke-s4-vision3` | ARRI Alexa LF · Cooke S4/i 75mm + Vision3 250D | 36.7 mm, 75 mm, f/3.5, 8 blades | Warm cinema halation, 35mm clumped grain |
+
+- **Brief**: set optional `"camera": "<slug>"` (or `"none"`) in `brief.json`;
+  `reel-brief-check` validates it against `cameras.json`.
+- **Blender (step 6)**: load `reel.camera.py` beside this file via
+  `importlib.util.spec_from_file_location` and call
+  `apply_camera_profile(scene, cam_obj, "<slug>", focus_obj=screen_obj)`
+  (works on Blender 5.x `compositing_node_group` and 4.x `node_tree`).
+- **Assemble (step 9)**: `reel-assemble --out <output>.mp4 --camera <slug>`
+  (or omit `--camera` to inherit `brief.camera`; pass `--camera none` to skip
+  post finish). Applies `yuv444p` vignette + luma/clumped grain, BT.709 tags,
+  and `-x264-params aq-mode=3:aq-strength=0.9:deblock=-1,-1`.
+
 ## The film on disk
 
 ```
@@ -122,6 +148,8 @@ open, in one message.
   Each item is `approved` by the user or `neutralised` in the capture.
 - `look` names a look of one of the look sources, or its web address. When
   the user names none, show them `reel-looks list` and let them pick.
+- `camera` (optional) names a profile from `cameras.json` (or `none` to keep
+  raw optics/encode); `reel-brief-check` validates it when present.
 - `delivery.fps` (overrideable via `--fps <n>`) defaults to **`60`** so short
   UI transitions, spring curves, and scroll morphs (150–400 ms) render
   smoothly across capture, Blender (`scene.render.fps`), and `cuts.json`. Lower

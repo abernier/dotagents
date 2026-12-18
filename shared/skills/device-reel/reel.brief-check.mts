@@ -9,6 +9,7 @@
 // others; a source that cannot be used is named in a note too.
 // `reel-brief-check --looks` lists every look of every source instead.
 import { join } from "node:path";
+import { cameraProfileSlugs } from "./reel.cameras.mts";
 import { isObject, main, readJson } from "./reel.cli.mts";
 import { isUrl } from "./reel.settings.mts";
 import { findLook, listLooks, sourceLine } from "./reel.look-sources.mts";
@@ -176,6 +177,23 @@ function check(path: string) {
   });
   if (brief.reel_scripts !== undefined) {
     c.text(brief, "reel_scripts", "reel_scripts");
+  }
+  if (brief.camera !== undefined) {
+    const slugs = cameraProfileSlugs();
+    if (typeof brief.camera !== "string") {
+      c.problems.push(`camera: expected text (none or ${slugs.join(", ")})`);
+    } else {
+      const trimmed = brief.camera.trim();
+      if (
+        trimmed !== "" &&
+        trimmed.toLowerCase() !== "none" &&
+        !slugs.includes(trimmed)
+      ) {
+        c.problems.push(
+          `camera: unknown profile ${trimmed}; expected none or ${slugs.join(", ")}`,
+        );
+      }
+    }
   }
 
   // Each beat happens on a device the brief lists.
