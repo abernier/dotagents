@@ -98,6 +98,33 @@ BT.709 tags) — it **never** alters camera placement, framing, or motion.
   post finish). Applies `yuv444p` vignette + luma/clumped grain, BT.709 tags,
   and `-x264-params aq-mode=3:aq-strength=0.9:deblock=-1,-1`.
 
+## Lighting profiles (optional)
+
+`lighting.json` beside this file ships 5 opt-in brand-agnostic Cycles
+screen-on studio lighting profiles (plus `none` for raw/custom rigs). Each
+profile protects screen UI contrast via object-level Light Linking, Family of
+Angles negative fill, and an AR-coated display shader (`Coat IOR 1.35`,
+`Coat Roughness 0.012`) whose camera emission auto-compensates by
+`2 ** (-exposure)` while dosing physical screen spill onto the surrounding set.
+
+| Slug | Polarity | Reference | Signature |
+| --- | --- | --- | --- |
+| `layered-gradient-scrim` | `any` | Apple / Peter Belanger | Overhead gradient scrim, opposing side strips, frontal negative fill, screen-only diagonal glass sweep |
+| `darkfield-rim-hero` | `dark` | Apple Pro / Karl Taylor | Near-black void, +/-120 deg 6200K/5000K tight rim strips, zenithal rear blade, grounding screen spill |
+| `swiss-industrial-tabletop` | `light` | Braun / Dieter Rams / TE | Giant high-key overhead softbox (Light Linking excluded on screen), white reflectors, close bright-field black cards |
+| `architectural-chiaroscuro` | `any` | Deakins / Leica / B&O | Warm 4050K physical gobo sun slit across wall & plinth, cool 6000K top scrim in shadow pocket, opposite negative fill |
+| `north-window-editorial` | `any` | Kinfolk / Cereal | Large soft -95 deg 5800K north window with progressive falloff, gentle warm 4350K room bounce, camera negative fill |
+
+- **Brief**: set optional `"lighting": "<slug>"` (or `"none"`) or an object
+  `{"profile": "<slug>", "side": "left" | "right", "exposure_bias": 0.0, "rim": true}`
+  in `brief.json`; `reel-brief-check` validates it against `lighting.json`.
+- **Blender (step 6)**: load `reel.lighting.py` beside this file via
+  `importlib.util.spec_from_file_location`, call
+  `rig = apply_lighting_profile(scene, "<slug>", anchor=..., device_scale=..., camera=cam_obj, screen_objects=[screen_obj], set_objects=[slab_obj], polarity="dark")`,
+  then `configure_screen_material(screen_obj, rig)` (works on Blender 4.x and
+  5.x, keeping any existing compositor Glare threshold strictly above camera
+  screen emission).
+
 ## The film on disk
 
 ```
@@ -150,6 +177,9 @@ open, in one message.
   the user names none, show them `reel-looks list` and let them pick.
 - `camera` (optional) names a profile from `cameras.json` (or `none` to keep
   raw optics/encode); `reel-brief-check` validates it when present.
+- `lighting` (optional) names a profile from `lighting.json` (or `none`), or
+  an object `{ profile, side?, exposure_bias?, rim? }`; `reel-brief-check`
+  validates it when present.
 - `delivery.fps` (overrideable via `--fps <n>`) defaults to **`60`** so short
   UI transitions, spring curves, and scroll morphs (150–400 ms) render
   smoothly across capture, Blender (`scene.render.fps`), and `cuts.json`. Lower

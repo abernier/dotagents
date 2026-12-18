@@ -11,6 +11,7 @@
 import { join } from "node:path";
 import { cameraProfileSlugs } from "./reel.cameras.mts";
 import { isObject, main, readJson } from "./reel.cli.mts";
+import { validateLightingField } from "./reel.lighting.mts";
 import { isUrl } from "./reel.settings.mts";
 import { findLook, listLooks, sourceLine } from "./reel.look-sources.mts";
 
@@ -194,6 +195,9 @@ function check(path: string) {
         );
       }
     }
+  }
+  if (brief.lighting !== undefined) {
+    c.problems.push(...validateLightingField(brief.lighting, "lighting"));
   }
 
   // Each beat happens on a device the brief lists.
