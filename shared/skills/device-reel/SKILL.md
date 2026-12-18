@@ -334,7 +334,10 @@ reel-render-shot --fresh --shot shots/<name> --blend shots/<name>/shot.blend \
 ```
 
 `reel-render-shot` restarts a Blender that the system killed and resumes at
-the first missing frame. Always render through it (never a hand-written
+the first missing frame. While rendering, it streams live frame progress
+automatically (standard OSC `9;4` on TTY terminals, or structured
+`PINE_PROGRESS` JSON lines with frame count, label, and ETA whenever
+`PINE_BOARD_TASK` is set). Always render through it (never a hand-written
 `blender -a` loop), and wait on its last line: `<name> DONE`, or
 `<name> FAILED` with the count it reached and the log to read. Stop a render
 by its process id.
