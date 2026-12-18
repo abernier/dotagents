@@ -361,16 +361,20 @@ direct 2D delivery (without Blender), pass `--stage edit` (with optional
 films may be delivered silent or with a stereo AAC 48 kHz audio track. Whenever
 the showcased feature produces sound (voice/TTS playback, alerts, audio UI) or
 benefits from subtle tactile feedback (keystrokes, taps, clicks, soft UI cues),
-capture the real application audio when possible and/or autonomously source
-royalty-free (CC0) or procedurally synthesize clean SFX aligned to interaction
-timestamps. Keep every UI/foley SFX (clicks, taps, keyboard keystrokes, toggles)
-**muted, damped, low-pitched, and discreet** — warm soft low-frequency thud
-(`~180–600 Hz`), strict low-pass rolloff (`<= 1 kHz`), quiet peak level
+capture the real application audio when possible and/or add clean SFX aligned to
+interaction timestamps. When the product's brand repository or design system
+provides canonical sound-design tokens, a one-shot SFX kit, or a procedural cue
+generator, consume those brand primitives rather than hand-rolling ad-hoc
+per-film SFX scripts; otherwise source royalty-free (CC0) or procedurally
+synthesize them. Keep every UI/foley SFX (clicks, taps, keyboard keystrokes,
+toggles) **muted, damped, low-pitched, and discreet** — warm soft low-frequency
+thud (`~180–600 Hz`), strict low-pass rolloff (`<= 1 kHz`), quiet peak level
 (`-24` to `-20 dBFS`, sitting well underneath speech), never sharp, bright,
 clicky, or metallic. Mix conservatively (loudness-normalized, never overpowering
-or clipping), and when compiling multiple clips into a single video preserve
-audio streams by padding silent clips/cards with silence and applying short
-audio crossfades matching the video transitions.
+or clipping, and avoid auto-gaining limiters on quiet SFX-only stems), and when
+compiling multiple clips into a single video preserve audio streams by padding
+silent clips/cards with silence and applying short audio crossfades matching the
+video transitions.
 
 Look at the sheet: each row is a shot, and the last tile of a row with the
 first tile of the next are the two sides of a cut. Then inspect **at least two
