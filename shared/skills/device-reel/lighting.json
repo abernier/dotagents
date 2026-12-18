@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "referenceDeviceWidthM": 0.623,
+  "screenDefaults": {
+    "baseColor": [0.004, 0.004, 0.004, 1.0],
+    "roughness": 0.08,
+    "specularIorLevel": 0.0,
+    "coatWeight": 1.0,
+    "coatIor": 1.35,
+    "coatRoughness": 0.012,
+    "targetCamEmission": 2.18
+  },
+  "profiles": {
+    "layered-gradient-scrim": {
+      "label": "Layered Gradient Scrim (Apple / Peter Belanger)",
+      "polarity": "any",
+      "defaultPolarity": "dark",
+      "defaultSide": "right",
+      "glareThresholdMultiplier": 1.35,
+      "glareStrength": 0.1,
+      "modes": {
+        "dark": {
+          "exposure": 0.25,
+          "worldRgb": [0.012, 0.014, 0.018],
+          "worldStrength": 0.08,
+          "screenSpill": 8.0
+        },
+        "light": {
+          "exposure": -0.02,
+          "worldRgb": [0.3, 0.32, 0.36],
+          "worldStrength": 0.07,
+          "screenSpill": 2.0
+        }
+      },
+      "notes": "Overhead gradient scrim + opposing side strip gradients + frontal negative fill + ultra-subtle diagonal glass sweep via screen-only INCLUDE Light Linking"
+    },
+    "darkfield-rim-hero": {
+      "label": "Darkfield Rim Hero (Apple Pro / Karl Taylor)",
+      "polarity": "dark",
+      "defaultPolarity": "dark",
+      "defaultSide": "right",
+      "glareThresholdMultiplier": 1.35,
+      "glareStrength": 0.11,
+      "modes": {
+        "dark": {
+          "exposure": 0.2,
+          "worldRgb": [0.002, 0.003, 0.004],
+          "worldStrength": 0.018,
+          "screenSpill": 18.0
+        }
+      },
+      "notes": "Near-black void with dual +/-120 deg tight rim strips (6200K/5000K Kelvin contrast), zenithal rear grazing blade, wrap-around negative fill, and grounding screen spill"
+    },
+    "swiss-industrial-tabletop": {
+      "label": "Swiss Industrial Tabletop (Braun / Dieter Rams / TE)",
+      "polarity": "light",
+      "defaultPolarity": "light",
+      "defaultSide": "left",
+      "glareThresholdMultiplier": 1.35,
+      "glareStrength": 0.08,
+      "modes": {
+        "light": {
+          "exposure": 0.22,
+          "worldRgb": [0.86, 0.87, 0.88],
+          "worldStrength": 0.34,
+          "screenSpill": 0.8
+        }
+      },
+      "notes": "Giant high-key overhead softbox (EXCLUDE Light Linking on screen glass), broad white side reflectors, and close bright-field black cards carving crisp metallic contours"
+    },
+    "architectural-chiaroscuro": {
+      "label": "Architectural Chiaroscuro (Deakins / Leica / B&O)",
+      "polarity": "any",
+      "defaultPolarity": "dark",
+      "defaultSide": "left",
+      "glareThresholdMultiplier": 1.35,
+      "glareStrength": 0.1,
+      "modes": {
+        "dark": {
+          "exposure": 0.2,
+          "worldRgb": [0.005, 0.007, 0.011],
+          "worldStrength": 0.04,
+          "screenSpill": 11.0
+        },
+        "light": {
+          "exposure": -0.08,
+          "worldRgb": [0.12, 0.15, 0.21],
+          "worldStrength": 0.075,
+          "screenSpill": 2.6
+        }
+      },
+      "notes": "Warm 4050K architectural sun slit carved by shadow-only gobo jaws across wall and plinth while the screen rests in a cool shadow pocket under a discreet 6000K top scrim"
+    },
+    "north-window-editorial": {
+      "label": "North Window Editorial (Kinfolk / Cereal)",
+      "polarity": "any",
+      "defaultPolarity": "dark",
+      "defaultSide": "left",
+      "glareThresholdMultiplier": 1.35,
+      "glareStrength": 0.09,
+      "modes": {
+        "dark": {
+          "exposure": 0.26,
+          "worldRgb": [0.006, 0.008, 0.011],
+          "worldStrength": 0.04,
+          "screenSpill": 6.5
+        },
+        "light": {
+          "exposure": 0.02,
+          "worldRgb": [0.16, 0.18, 0.22],
+          "worldStrength": 0.04,
+          "screenSpill": 1.5
+        }
+      },
+      "notes": "Large soft north-facing lateral window (-95 deg, 5800K) with progressive L-to-R falloff, gentle warm opposite room bounce (4350K), and camera-side negative fill flag"
+    }
+  }
+}

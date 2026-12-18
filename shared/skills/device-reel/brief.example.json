@@ -41,6 +41,7 @@
   "engine": { "draft": "eevee", "final": "cycles" },
   "look": "name-of-a-look",
   "camera": "alexa35-master-macro",
+  "lighting": "layered-gradient-scrim",
   "fidelity": {
     "real": ["every screen of the app", "the browser sign-in page"],
     "reproduced": ["the desktop behind the app window", "the camera viewfinder"],

@@ -255,3 +255,65 @@ test("an unknown or non-string camera profile is refused", () => {
   assert.equal(nonString.status, 1, nonString.stderr);
   assert.match(nonString.stdout, /^ {2}camera: expected text/m);
 });
+
+test("lighting is optional and accepts none, empty string, any lighting.json slug, or a config object", () => {
+  for (const lighting of [
+    undefined,
+    "",
+    "none",
+    "layered-gradient-scrim",
+    "darkfield-rim-hero",
+    "swiss-industrial-tabletop",
+    "architectural-chiaroscuro",
+    "north-window-editorial",
+    { profile: "none" },
+    { profile: "layered-gradient-scrim", side: "left" },
+    {
+      profile: "architectural-chiaroscuro",
+      side: "right",
+      exposure_bias: -0.25,
+      rim: false,
+    },
+    { profile: "darkfield-rim-hero", exposure_bias: 0.3, rim: 1.4 },
+  ]) {
+    const { check } = film({ lighting });
+    const result = check();
+    assert.equal(
+      result.status,
+      0,
+      `${JSON.stringify(lighting)}: ${result.stdout}${result.stderr}`,
+    );
+  }
+});
+
+test("malformed or unknown lighting values are refused", () => {
+  const unknown = film({ lighting: "disco-ball" }).check();
+  assert.equal(unknown.status, 1, unknown.stderr);
+  assert.match(unknown.stdout, /^ {2}lighting: unknown profile disco-ball/m);
+
+  const nonStringOrObj = film({ lighting: 42 }).check();
+  assert.equal(nonStringOrObj.status, 1, nonStringOrObj.stderr);
+  assert.match(nonStringOrObj.stdout, /^ {2}lighting: expected text/m);
+
+  const badObj = film({
+    lighting: {
+      profile: "unknown-rig",
+      side: "top",
+      exposure_bias: 10,
+      rim: "bright",
+      extra: 1,
+    },
+  }).check();
+  assert.equal(badObj.status, 1, badObj.stderr);
+  assert.match(badObj.stdout, /^ {2}lighting\.profile: unknown profile/m);
+  assert.match(badObj.stdout, /^ {2}lighting\.side: expected left or right/m);
+  assert.match(
+    badObj.stdout,
+    /^ {2}lighting\.exposure_bias: expected a finite number/m,
+  );
+  assert.match(
+    badObj.stdout,
+    /^ {2}lighting\.rim: expected a boolean or a number/m,
+  );
+  assert.match(badObj.stdout, /^ {2}lighting\.extra: unknown field/m);
+});
