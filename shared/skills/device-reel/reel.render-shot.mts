@@ -16,8 +16,10 @@
 //   has graded. REEL_ENGINE and REEL_SAMPLES are in both environments.
 //
 // Blender's output goes to <shot>/render.log; this command prints one line
-// per try. How to run it: "8. Final render" in this skill's SKILL.md.
-import { spawnSync } from "node:child_process";
+// per try, and emits live frame progress while rendering (structured
+// `PINE_PROGRESS` when `PINE_BOARD_TASK` is set, or standard OSC `9;4` on a
+// TTY). How to run it: "8. Final render" in this skill's SKILL.md.
+import { spawn } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -66,12 +68,105 @@ function emptyDirectory(directory: string) {
 }
 
 /**
+ * Spawns one command with stdout/stderr appended to `log` and resolves with
+ * its exit code, signal, or spawn error message while running `onTick`
+ * periodically.
+ */
+function runAttempt(
+  command: string,
+  args: string[],
+  environment: NodeJS.ProcessEnv,
+  logPath: string,
+  pollMs: number,
+  onTick?: () => void,
+): Promise<string | number | null> {
+  return new Promise((resolveExit) => {
+    const log = openSync(logPath, "a");
+    let settled = false;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const finish = (exit: string | number | null) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearInterval(timer);
+      closeSync(log);
+      resolveExit(exit);
+    };
+    const child = spawn(command, args, {
+      stdio: ["ignore", log, log],
+      env: environment,
+    });
+    if (onTick) {
+      timer = setInterval(onTick, pollMs);
+      timer.unref();
+    }
+    child.on("error", (error) => finish(error.message));
+    child.on("close", (code, signal) => finish(signal ?? code));
+  });
+}
+
+/**
+ * Emits live frame progress when requested: structured `PINE_PROGRESS` lines
+ * under `PINE_BOARD_TASK`, or standard terminal OSC `9;4` on a TTY (or
+ * `REEL_PROGRESS_OSC=1`). Stays silent on plain non-TTY pipes.
+ */
+function createProgressReporter(
+  label: string,
+  frames: number,
+  initialCount: number,
+  env: NodeJS.ProcessEnv,
+) {
+  const structured = Boolean(env.PINE_BOARD_TASK);
+  const osc =
+    !structured &&
+    (Boolean(process.stdout.isTTY) || env.REEL_PROGRESS_OSC === "1");
+  const active = structured || osc;
+  const startedAt = Date.now();
+  let lastCount = -1;
+
+  return {
+    active,
+    emit(current: number) {
+      if (!active || current === lastCount) return;
+      lastCount = current;
+      const clamped = Math.max(0, Math.min(frames, current));
+      if (structured) {
+        const rendered = current - initialCount;
+        const remaining = Math.max(0, frames - clamped);
+        const elapsedSec = (Date.now() - startedAt) / 1000;
+        const payload: Record<string, unknown> = {
+          current: clamped,
+          total: frames,
+          unit: "frames",
+          label,
+        };
+        if (rendered > 0 && remaining > 0 && elapsedSec > 0) {
+          payload.etaSec = Math.max(
+            0,
+            Math.round((elapsedSec / rendered) * remaining),
+          );
+        }
+        process.stdout.write(`PINE_PROGRESS ${JSON.stringify(payload)}\n`);
+      } else if (osc) {
+        const pct = Math.max(
+          0,
+          Math.min(100, Math.round((clamped / frames) * 100)),
+        );
+        process.stdout.write(`\x1b]9;4;1;${pct}\x07`);
+      }
+    },
+    clear() {
+      if (osc) process.stdout.write("\x1b]9;4;0\x07");
+    },
+  };
+}
+
+/**
  * Runs one step again until its folder holds enough frames or the tries run
- * out, printing a line per try.
+ * out, printing a line per try and reporting live frame progress.
  *
  * @param step What to run and how to count its result.
  */
-function untilComplete(step: {
+async function untilComplete(step: {
   label: string;
   command: string[];
   environment: NodeJS.ProcessEnv;
@@ -80,26 +175,46 @@ function untilComplete(step: {
   frames: number;
   retries: number;
 }) {
-  for (
-    let attempt = 1;
-    step.count() < step.frames && attempt <= step.retries;
-    attempt++
-  ) {
-    const log = openSync(step.log, "a");
-    const [command, ...args] = existsSync(CAFFEINATE)
-      ? [CAFFEINATE, "-i", ...step.command]
-      : step.command;
-    const result = spawnSync(command, args, {
-      stdio: ["ignore", log, log],
-      env: step.environment,
-    });
-    closeSync(log);
-    const exit = result.error?.message ?? result.signal ?? result.status;
-    console.log(
-      `${step.label} try ${attempt} exit ${exit} frames ${step.count()}/${step.frames}`,
-    );
+  const rawPoll = Number(step.environment.REEL_PROGRESS_POLL_MS);
+  const pollMs =
+    Number.isFinite(rawPoll) && rawPoll >= 20 ? Math.round(rawPoll) : 1000;
+  const initialCount = step.count();
+  const progress = createProgressReporter(
+    step.label,
+    step.frames,
+    initialCount,
+    step.environment,
+  );
+  const report = () => progress.emit(step.count());
+
+  try {
+    if (initialCount < step.frames) report();
+    for (
+      let attempt = 1;
+      step.count() < step.frames && attempt <= step.retries;
+      attempt++
+    ) {
+      const [command, ...args] = existsSync(CAFFEINATE)
+        ? [CAFFEINATE, "-i", ...step.command]
+        : step.command;
+      const exit = await runAttempt(
+        command,
+        args,
+        step.environment,
+        step.log,
+        pollMs,
+        progress.active ? report : undefined,
+      );
+      const count = step.count();
+      progress.emit(count);
+      console.log(
+        `${step.label} try ${attempt} exit ${exit} frames ${count}/${step.frames}`,
+      );
+    }
+    return step.count();
+  } finally {
+    progress.clear();
   }
-  return step.count();
 }
 
 const skill = dirname(fileURLToPath(import.meta.url));
@@ -123,7 +238,7 @@ await main(
       blender: { type: "string" },
     },
   },
-  (values) => {
+  async (values) => {
     const blend = required(values, "blend");
     const frames = wholeNumber("--frames", required(values, "frames"), 1);
     const samples = wholeNumber("--samples", required(values, "samples"), 1);
@@ -182,7 +297,7 @@ await main(
     const settings = [String(percent), String(samples)];
 
     if (script && grade) {
-      const rendered = untilComplete({
+      const rendered = await untilComplete({
         ...step,
         label: `${name} render`,
         command: [
@@ -193,14 +308,14 @@ await main(
         count: countRaw,
       });
       if (rendered !== frames) return fail("render", rendered);
-      untilComplete({
+      await untilComplete({
         ...step,
         label: `${name} grade`,
         command: ["sh", resolve(grade), raw, graded],
         count: countGraded,
       });
     } else {
-      untilComplete({
+      await untilComplete({
         ...step,
         label: `${name} render`,
         command: [

@@ -227,3 +227,48 @@ test("an engine outside the allowed values is a usage error: exit 125", () => {
   const { render } = film();
   assert.equal(render(["--engine", "workbench"]).status, 125);
 });
+
+test("without PINE_BOARD_TASK or OSC on a pipe, no progress markers are emitted", () => {
+  const { render } = film();
+  const result = render([], { PINE_BOARD_TASK: "", REEL_PROGRESS_OSC: "" });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.doesNotMatch(result.stdout, /PINE_PROGRESS/);
+  assert.doesNotMatch(result.stdout, /\x1b\]9;4;/);
+});
+
+test("with PINE_BOARD_TASK set, structured PINE_PROGRESS frame updates stream across retries", () => {
+  const { render } = film();
+  const result = render([], {
+    STAND_IN_DIES_AFTER: "4",
+    PINE_BOARD_TASK: "42",
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const updates = result.stdout
+    .split("\n")
+    .filter((line) => line.startsWith("PINE_PROGRESS "))
+    .map((line) => JSON.parse(line.slice("PINE_PROGRESS ".length)));
+  assert.deepEqual(
+    updates.map((u) => u.current),
+    [0, 4, 8, 10],
+  );
+  for (const u of updates) {
+    assert.equal(u.total, 10);
+    assert.equal(u.unit, "frames");
+    assert.equal(u.label, "wide render");
+  }
+  assert.equal(updates.at(-1).etaSec, undefined);
+});
+
+test("with REEL_PROGRESS_OSC=1, standard terminal OSC 9;4 sequences are emitted and cleared", () => {
+  const { render } = film();
+  const result = render([], {
+    STAND_IN_DIES_AFTER: "5",
+    PINE_BOARD_TASK: "",
+    REEL_PROGRESS_OSC: "1",
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /\x1b\]9;4;1;0\x07/);
+  assert.match(result.stdout, /\x1b\]9;4;1;50\x07/);
+  assert.match(result.stdout, /\x1b\]9;4;1;100\x07/);
+  assert.match(result.stdout, /\x1b\]9;4;0\x07/);
+});
