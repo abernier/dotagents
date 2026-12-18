@@ -225,3 +225,33 @@ test("--looks lists every look with its source and file", () => {
     `private/team: unreadable (${join(privateLooks, "team")})`,
   ]);
 });
+
+test("camera is optional and accepts none, empty string, or any cameras.json slug", () => {
+  for (const camera of [
+    undefined,
+    "",
+    "none",
+    "alexa35-master-macro",
+    "hasselblad-xcd-120-macro",
+    "leica-apo-75",
+    "cooke-s4-vision3",
+  ]) {
+    const { check } = film({ camera });
+    const result = check();
+    assert.equal(
+      result.status,
+      0,
+      `${String(camera)}: ${result.stdout}${result.stderr}`,
+    );
+  }
+});
+
+test("an unknown or non-string camera profile is refused", () => {
+  const unknown = film({ camera: "super-8-fake" }).check();
+  assert.equal(unknown.status, 1, unknown.stderr);
+  assert.match(unknown.stdout, /^ {2}camera: unknown profile super-8-fake/m);
+
+  const nonString = film({ camera: 120 }).check();
+  assert.equal(nonString.status, 1, nonString.stderr);
+  assert.match(nonString.stdout, /^ {2}camera: expected text/m);
+});

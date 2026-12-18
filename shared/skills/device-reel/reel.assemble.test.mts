@@ -10,6 +10,11 @@ import {
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  buildCameraPostFilter,
+  resolveCameraProfile,
+} from "./reel.assemble.mts";
+import { UsageError } from "./reel.cli.mts";
+import {
   command,
   noFfmpeg,
   scratchDirectory,
@@ -359,4 +364,115 @@ test("2D edit assembly rejects invalid stage, odd size, oversized pad, or bad bg
       .status,
     125,
   );
+});
+
+test("buildCameraPostFilter produces exact yuv444p vignette + luma or clumped grain chains", () => {
+  const alexa = resolveCameraProfile("alexa35-master-macro")!;
+  const lumaPost = buildCameraPostFilter(alexa, {
+    baseFilter: "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+  });
+  assert.equal(lumaPost.kind, "vf");
+  assert.equal(
+    lumaPost.filter,
+    "pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv444p,vignette=angle=0.18:eval=init:dither=1,noise=c0s=2:c0f=t+u,format=yuv420p",
+  );
+  assert.deepEqual(lumaPost.outputArgs, [
+    "-sws_dither",
+    "ed",
+    "-x264-params",
+    "aq-mode=3:aq-strength=0.9:deblock=-1,-1",
+    "-colorspace",
+    "bt709",
+    "-color_primaries",
+    "bt709",
+    "-color_trc",
+    "bt709",
+    "-color_range",
+    "tv",
+    "-movflags",
+    "+faststart+write_colr",
+  ]);
+
+  const cooke = resolveCameraProfile("cooke-s4-vision3")!;
+  const clumpedPost = buildCameraPostFilter(cooke, {
+    width: 1920,
+    height: 1080,
+    fps: 60,
+    baseFilter: "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+  });
+  assert.equal(clumpedPost.kind, "filter_complex");
+  assert.equal(clumpedPost.map, "[vout]");
+  assert.equal(
+    clumpedPost.filter,
+    "[0:v]pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv444p,vignette=angle=0.28:eval=init:dither=1[base];color=0x808080:s=960x540:r=60,format=yuv444p,noise=c0s=8:c0f=t,scale=1920:1080:flags=bicubic[grain];[base][grain]blend=all_mode=grainmerge:all_opacity=0.22:shortest=1,format=yuv420p[vout]",
+  );
+
+  assert.throws(
+    () => buildCameraPostFilter(cooke),
+    (error: unknown) => error instanceof UsageError,
+  );
+});
+
+test(
+  "reel-assemble applies luma and clumped camera post-finish profiles and BT.709 tags",
+  { skip: noFfmpeg },
+  () => {
+    const { directory, assemble } = film();
+
+    const luma = assemble([
+      "--out",
+      "alexa.mp4",
+      "--camera",
+      "alexa35-master-macro",
+    ]);
+    assert.equal(luma.status, 0, luma.stderr);
+    assert.match(luma.stdout, /camera alexa35-master-macro/);
+    const lumaVideo = probe(join(directory, "alexa.mp4")).video;
+    assert.equal(lumaVideo.nb_read_frames, "7");
+    assert.equal(lumaVideo.pix_fmt, "yuv420p");
+    assert.equal(lumaVideo.color_space, "bt709");
+    assert.equal(lumaVideo.color_range, "tv");
+
+    const clumped = assemble([
+      "--out",
+      "cooke.mp4",
+      "--camera",
+      "cooke-s4-vision3",
+    ]);
+    assert.equal(clumped.status, 0, clumped.stderr);
+    assert.match(clumped.stdout, /camera cooke-s4-vision3/);
+    const clumpedVideo = probe(join(directory, "cooke.mp4")).video;
+    assert.equal(clumpedVideo.nb_read_frames, "7");
+    assert.equal(clumpedVideo.pix_fmt, "yuv420p");
+    assert.equal(clumpedVideo.color_space, "bt709");
+    assert.equal(clumpedVideo.color_range, "tv");
+  },
+);
+
+test(
+  "reel-assemble inherits camera from sibling brief.json and lets --camera none override it",
+  { skip: noFfmpeg },
+  () => {
+    const { directory, assemble } = film();
+    writeFileSync(
+      join(directory, "brief.json"),
+      JSON.stringify({ camera: "leica-apo-75" }),
+    );
+
+    const inherited = assemble(["--out", "from-brief.mp4"]);
+    assert.equal(inherited.status, 0, inherited.stderr);
+    assert.match(inherited.stdout, /camera leica-apo-75/);
+
+    const disabled = assemble(["--out", "raw.mp4", "--camera", "none"]);
+    assert.equal(disabled.status, 0, disabled.stderr);
+    assert.doesNotMatch(disabled.stdout, /camera /);
+  },
+);
+
+test("reel-assemble rejects an unknown --camera slug: exit 125", () => {
+  const { directory, assemble } = film();
+  const result = assemble(["--out", "film.mp4", "--camera", "unknown-cam"]);
+  assert.equal(result.status, 125);
+  assert.match(result.stderr, /unknown camera profile/);
+  assert.equal(existsSync(join(directory, "film.mp4")), false);
 });

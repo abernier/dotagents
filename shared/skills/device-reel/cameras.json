@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "profiles": {
+    "alexa35-master-macro": {
+      "label": "ARRI Alexa 35 · Zeiss Master Macro 100mm",
+      "sensorWidthMm": 27.99,
+      "lensMm": 100,
+      "mfdM": 0.35,
+      "fstop": 5.6,
+      "blades": 9,
+      "glare": {
+        "threshold": 1.8,
+        "strength": 0.11,
+        "smoothness": 0.25,
+        "size": 0.45
+      },
+      "dispersion": 0.0,
+      "vignetteAngle": 0.18,
+      "grain": {
+        "kind": "luma",
+        "strength": 2
+      },
+      "notes": "Flat-field apochromatic S35 — clinical Apple/hardware standard, zero CA"
+    },
+    "hasselblad-xcd-120-macro": {
+      "label": "Hasselblad X2D · XCD 120mm f/3.5 Macro",
+      "sensorWidthMm": 43.8,
+      "lensMm": 120,
+      "mfdM": 0.43,
+      "fstop": 4.5,
+      "blades": 9,
+      "glare": {
+        "threshold": 1.85,
+        "strength": 0.09,
+        "smoothness": 0.25,
+        "size": 0.45
+      },
+      "dispersion": 0.0,
+      "vignetteAngle": 0.2,
+      "grain": {
+        "kind": "luma",
+        "strength": 1
+      },
+      "notes": "Flat-field medium format — smooth architectural background separation, razor-sharp UI"
+    },
+    "leica-apo-75": {
+      "label": "Leica SL · APO-Summicron-SL 75mm",
+      "sensorWidthMm": 36.0,
+      "lensMm": 75,
+      "mfdM": 0.5,
+      "fstop": 4.0,
+      "blades": 11,
+      "glare": {
+        "threshold": 1.75,
+        "strength": 0.15,
+        "smoothness": 0.25,
+        "size": 0.45
+      },
+      "dispersion": 0.002,
+      "vignetteAngle": 0.26,
+      "grain": {
+        "kind": "luma",
+        "strength": 2
+      },
+      "notes": "Full-frame editorial contrast with creamy 11-blade bokeh and subtle organic vignette"
+    },
+    "cooke-s4-vision3": {
+      "label": "ARRI Alexa LF · Cooke S4/i 75mm + Vision3 250D",
+      "sensorWidthMm": 36.7,
+      "lensMm": 75,
+      "mfdM": 0.75,
+      "fstop": 3.5,
+      "blades": 8,
+      "glare": {
+        "threshold": 1.65,
+        "strength": 0.22,
+        "smoothness": 0.25,
+        "size": 0.45
+      },
+      "dispersion": 0.004,
+      "vignetteAngle": 0.28,
+      "grain": {
+        "kind": "clumped",
+        "noiseStrength": 8,
+        "opacity": 0.22
+      },
+      "notes": "Warm cinema look with metal highlight halation and 35mm clumped grain surviving social re-encodes"
+    }
+  }
+}

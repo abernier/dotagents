@@ -11,6 +11,8 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -19,8 +21,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { resolveCameraProfile, type CameraProfile } from "./reel.cameras.mts";
 import {
+  isObject,
   main,
+  readJson,
   ReelError,
   required,
   text,
@@ -28,6 +34,8 @@ import {
   wholeNumber,
 } from "./reel.cli.mts";
 import { filmFrames, readCuts, shotsDirectory } from "./reel.cuts.mts";
+
+export { resolveCameraProfile, type CameraProfile };
 
 const HELP = `Usage: reel-assemble --out <film.mp4> [options]
 
@@ -43,10 +51,187 @@ missing, short or long shot.
   --size <WxH>       even canvas size for --stage edit (default: 1280x720)
   --pad <px>         padding around each frame for --stage edit (default: 32)
   --bg <color>       backdrop color for --stage edit (default: #0e1118)
+  --brief <file>     brief.json to read default camera from (default: brief.json beside --cuts)
+  --camera <slug>    optical film-finish profile from cameras.json (or "none" to disable)
   --audio <file>     a sound track; without it the film has no audio stream
   --crf <n>          x264 quality, lower is better (default: 18)`;
 
 const COLOR = /^(#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?|[a-zA-Z]+)$/;
+
+const CAMERA_OUTPUT_ARGS = [
+  "-sws_dither",
+  "ed",
+  "-x264-params",
+  "aq-mode=3:aq-strength=0.9:deblock=-1,-1",
+  "-colorspace",
+  "bt709",
+  "-color_primaries",
+  "bt709",
+  "-color_trc",
+  "bt709",
+  "-color_range",
+  "tv",
+  "-movflags",
+  "+faststart+write_colr",
+] as const;
+
+export interface CameraPostFilterOptions {
+  /** Frame width in pixels (required for clumped grain). */
+  width?: number;
+  /** Frame height in pixels (required for clumped grain). */
+  height?: number;
+  /** Frame rate in fps (used by clumped grain noise source, default 60). */
+  fps?: number;
+  /** Optional preceding video filter chain (e.g. padding or scaling). */
+  baseFilter?: string;
+}
+
+export interface CameraPostFilter {
+  /** Whether ffmpeg should receive `-vf` or `-filter_complex` + `-map`. */
+  kind: "vf" | "filter_complex";
+  /** The ffmpeg filter expression. */
+  filter: string;
+  /** Output pad label when `kind === "filter_complex"`. */
+  map?: string;
+  /** Extra x264, dithering, and BT.709 color-tag arguments for ffmpeg. */
+  outputArgs: string[];
+}
+
+/**
+ * Builds the ffmpeg finishing filter chain (vignette + film grain in `yuv444p`
+ * before `format=yuv420p`) and BT.709/x264 output flags for an active camera
+ * profile.
+ *
+ * @param profile Resolved camera profile from `cameras.json`.
+ * @param options Frame geometry, fps, and optional preceding filter chain.
+ */
+export function buildCameraPostFilter(
+  profile: CameraProfile,
+  options: CameraPostFilterOptions = {},
+): CameraPostFilter {
+  const baseFilter = options.baseFilter?.trim() || undefined;
+  const vignette = `vignette=angle=${profile.vignetteAngle}:eval=init:dither=1`;
+  const outputArgs = [...CAMERA_OUTPUT_ARGS];
+
+  if (profile.grain.kind === "luma") {
+    const chain = [
+      baseFilter,
+      "format=yuv444p",
+      vignette,
+      `noise=c0s=${profile.grain.strength}:c0f=t+u`,
+      "format=yuv420p",
+    ].filter((part): part is string => Boolean(part));
+    return {
+      kind: "vf",
+      filter: chain.join(","),
+      outputArgs,
+    };
+  }
+
+  const rawWidth = options.width;
+  const rawHeight = options.height;
+  if (
+    typeof rawWidth !== "number" ||
+    typeof rawHeight !== "number" ||
+    !Number.isFinite(rawWidth) ||
+    !Number.isFinite(rawHeight) ||
+    rawWidth < 2 ||
+    rawHeight < 2
+  ) {
+    throw new UsageError(
+      `camera profile ${profile.slug} requires frame dimensions (width, height >= 2) for clumped grain`,
+    );
+  }
+  const width = Math.ceil(rawWidth / 2) * 2;
+  const height = Math.ceil(rawHeight / 2) * 2;
+  const halfW = Math.max(2, Math.floor(width / 2));
+  const halfH = Math.max(2, Math.floor(height / 2));
+  const fps = options.fps ?? 60;
+  const basePrefix = baseFilter ? `${baseFilter},` : "";
+
+  const filter = [
+    `[0:v]${basePrefix}format=yuv444p,${vignette}[base]`,
+    `color=0x808080:s=${halfW}x${halfH}:r=${fps},format=yuv444p,noise=c0s=${profile.grain.noiseStrength}:c0f=t,scale=${width}:${height}:flags=bicubic[grain]`,
+    `[base][grain]blend=all_mode=grainmerge:all_opacity=${profile.grain.opacity}:shortest=1,format=yuv420p[vout]`,
+  ].join(";");
+
+  return {
+    kind: "filter_complex",
+    filter,
+    map: "[vout]",
+    outputArgs,
+  };
+}
+
+/**
+ * Reads the pixel dimensions of a PNG frame from its IHDR chunk, falling back
+ * to `ffprobe` for non-PNG inputs.
+ *
+ * @param framePath Path to the first frame image.
+ */
+function probeFrameDimensions(framePath: string): {
+  width: number;
+  height: number;
+} {
+  const bytes = readFileSync(framePath);
+  if (
+    bytes.length >= 24 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes.subarray(12, 16).toString("ascii") === "IHDR"
+  ) {
+    return {
+      width: bytes.readUInt32BE(16),
+      height: bytes.readUInt32BE(20),
+    };
+  }
+  const probed = spawnSync(
+    "ffprobe",
+    [
+      "-v",
+      "error",
+      "-select_streams",
+      "v:0",
+      "-show_entries",
+      "stream=width,height",
+      "-of",
+      "csv=p=0:s=x",
+      framePath,
+    ],
+    { encoding: "utf8" },
+  );
+  const match = /^(\d+)x(\d+)$/.exec(probed.stdout.trim());
+  if (!match) {
+    throw new ReelError(
+      `cannot determine dimensions of ${framePath}: ${probed.stderr.trim() || "ffprobe failed"}`,
+    );
+  }
+  return { width: Number(match[1]), height: Number(match[2]) };
+}
+
+/**
+ * Resolves the active camera profile from CLI `--camera`, an explicit `--brief`,
+ * or a sibling `brief.json` beside `--cuts`.
+ */
+function selectCameraProfile(
+  cameraArg: string | undefined,
+  briefArg: string | undefined,
+  cutsPath: string,
+): CameraProfile | null {
+  if (cameraArg !== undefined) {
+    return resolveCameraProfile(cameraArg);
+  }
+  const briefPath = briefArg ?? join(dirname(cutsPath), "brief.json");
+  if (!briefArg && !existsSync(briefPath)) return null;
+  const brief = readJson(briefPath);
+  if (!isObject(brief) || brief.camera === undefined) return null;
+  if (typeof brief.camera !== "string") {
+    throw new UsageError(`${briefPath}: camera must be a string`);
+  }
+  return resolveCameraProfile(brief.camera);
+}
 
 /**
  * Lays a list of frames out as one numbered sequence of links, replacing
@@ -110,6 +295,7 @@ function parseCanvas(sizeRaw: string, padRaw: string, bg: string) {
  * @param fps The film frame rate.
  * @param canvas The target canvas dimensions, padding, and backdrop color.
  * @param crf The x264 quality factor.
+ * @param camera Optional active camera post-finish profile.
  * @param audio Optional audio track path.
  * @param partial The temporary output file beside the final target.
  * @param outPath The requested output path, for error messages.
@@ -119,6 +305,7 @@ function encodeEdit2d(
   fps: number,
   canvas: { width: number; height: number; pad: number; bg: string },
   crf: string,
+  camera: CameraProfile | null,
   audio: string | undefined,
   partial: string,
   outPath: string,
@@ -131,12 +318,20 @@ function encodeEdit2d(
   }
   const innerW = canvas.width - canvas.pad * 2;
   const innerH = canvas.height - canvas.pad * 2;
-  const filter = [
+  const baseFilter = [
     `scale=${innerW}:${innerH}:force_original_aspect_ratio=decrease:flags=lanczos`,
     `pad=${canvas.width}:${canvas.height}:(ow-iw)/2:(oh-ih)/2:color=${canvas.bg}`,
     "setsar=1",
-    "format=yuv420p",
   ].join(",");
+
+  const post = camera
+    ? buildCameraPostFilter(camera, {
+        width: canvas.width,
+        height: canvas.height,
+        fps,
+        baseFilter,
+      })
+    : null;
 
   const scratch = mkdtempSync(join(tmpdir(), "reel-assemble-2d-"));
   try {
@@ -155,16 +350,23 @@ function encodeEdit2d(
       linkSequence(shotSequence, shot.files, ext);
 
       const clip = join(scratch, `${shot.name}.mp4`);
+      const filterArgs = post
+        ? post.kind === "filter_complex"
+          ? ["-filter_complex", post.filter, "-map", post.map!]
+          : ["-vf", post.filter]
+        : ["-vf", `${baseFilter},format=yuv420p`];
       const shotEncode = spawnSync(
         "ffmpeg",
         [
           ...["-loglevel", "error", "-y"],
           ...["-framerate", String(fps)],
           ...["-i", join(shotSequence, `%06d${ext}`)],
-          ...["-vf", filter],
+          ...filterArgs,
           ...["-c:v", "libx264", "-preset", "slow"],
           ...["-crf", crf],
-          ...["-pix_fmt", "yuv420p", "-an"],
+          ...["-pix_fmt", "yuv420p"],
+          ...(post ? post.outputArgs : []),
+          "-an",
           clip,
         ],
         { encoding: "utf8" },
@@ -188,7 +390,12 @@ function encodeEdit2d(
         ...["-loglevel", "error", "-y"],
         ...["-f", "concat", "-safe", "0", "-i", listFile],
         ...(audio ? ["-i", audio] : []),
-        ...["-c:v", "copy", "-movflags", "+faststart"],
+        ...[
+          "-c:v",
+          "copy",
+          "-movflags",
+          post ? "+faststart+write_colr" : "+faststart",
+        ],
         ...(audio ? ["-c:a", "aac", "-shortest"] : ["-an"]),
         partial,
       ],
@@ -205,105 +412,157 @@ function encodeEdit2d(
   }
 }
 
-await main(
-  {
-    name: "reel-assemble",
-    help: HELP,
-    options: {
-      out: { type: "string" },
-      cuts: { type: "string", default: "cuts.json" },
-      shots: { type: "string" },
-      sequence: { type: "string" },
-      stage: { type: "string", default: "graded" },
-      size: { type: "string", default: "1280x720" },
-      pad: { type: "string", default: "32" },
-      bg: { type: "string", default: "#0e1118" },
-      audio: { type: "string" },
-      crf: { type: "string", default: "18" },
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+) {
+  await main(
+    {
+      name: "reel-assemble",
+      help: HELP,
+      options: {
+        out: { type: "string" },
+        cuts: { type: "string", default: "cuts.json" },
+        shots: { type: "string" },
+        sequence: { type: "string" },
+        stage: { type: "string", default: "graded" },
+        size: { type: "string", default: "1280x720" },
+        pad: { type: "string", default: "32" },
+        bg: { type: "string", default: "#0e1118" },
+        brief: { type: "string" },
+        camera: { type: "string" },
+        audio: { type: "string" },
+        crf: { type: "string", default: "18" },
+      },
     },
-  },
-  (values) => {
-    const outPath = required(values, "out");
-    const cutsPath = required(values, "cuts");
-    const stage = required(values, "stage");
-    const audio = text(values, "audio");
-    if (extname(outPath) !== ".mp4") {
-      throw new UsageError(`--out: expected an .mp4 file, got ${outPath}`);
-    }
-    if (stage !== "edit" && stage !== "graded") {
-      throw new UsageError(`--stage: expected edit or graded, got ${stage}`);
-    }
-    if (audio && !existsSync(audio)) {
-      throw new UsageError(`--audio: no file at ${audio}`);
-    }
-    const canvas =
-      stage === "edit"
-        ? parseCanvas(
-            required(values, "size"),
-            required(values, "pad"),
-            required(values, "bg"),
-          )
-        : undefined;
-
-    const cuts = readCuts(cutsPath);
-    const film = filmFrames(
-      cuts,
-      shotsDirectory(cutsPath, text(values, "shots")),
-      stage,
-    );
-    const files = film.flatMap((shot) => shot.files);
-
-    // The encode goes to a file beside the target and takes its place only
-    // once whole: a failed run leaves the previous film as it was.
-    const out = resolve(outPath);
-    const partial = join(dirname(out), `.partial-${process.pid}.mp4`);
-    mkdirSync(dirname(out), { recursive: true });
-
-    if (stage === "edit") {
-      encodeEdit2d(
-        film,
-        cuts.fps,
-        canvas!,
-        required(values, "crf"),
-        audio,
-        partial,
-        outPath,
-      );
-    } else {
-      const sequence = resolve(
-        text(values, "sequence") ?? join(dirname(cutsPath), "sequence"),
-      );
-      linkSequence(sequence, files);
-
-      const encode = spawnSync(
-        "ffmpeg",
-        [
-          ...["-loglevel", "error", "-y"],
-          ...["-framerate", String(cuts.fps)],
-          ...["-i", join(sequence, "%06d.png")],
-          ...(audio ? ["-i", audio] : []),
-          // x264 in 4:2:0 needs even dimensions; a scaled draft may be odd.
-          ...["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"],
-          ...["-c:v", "libx264", "-preset", "slow"],
-          ...["-crf", required(values, "crf")],
-          ...["-pix_fmt", "yuv420p", "-movflags", "+faststart"],
-          ...(audio ? ["-c:a", "aac", "-shortest"] : ["-an"]),
-          partial,
-        ],
-        { encoding: "utf8" },
-      );
-      if (encode.error || encode.status !== 0) {
-        rmSync(partial, { force: true });
-        throw new ReelError(
-          `ffmpeg failed, ${outPath} is unchanged: ${encode.error?.message ?? encode.stderr.trim()}`,
-        );
+    (values) => {
+      const outPath = required(values, "out");
+      const cutsPath = required(values, "cuts");
+      const stage = required(values, "stage");
+      const audio = text(values, "audio");
+      if (extname(outPath) !== ".mp4") {
+        throw new UsageError(`--out: expected an .mp4 file, got ${outPath}`);
       }
-    }
-    renameSync(partial, out);
+      if (stage !== "edit" && stage !== "graded") {
+        throw new UsageError(`--stage: expected edit or graded, got ${stage}`);
+      }
+      if (audio && !existsSync(audio)) {
+        throw new UsageError(`--audio: no file at ${audio}`);
+      }
+      const camera = selectCameraProfile(
+        text(values, "camera"),
+        text(values, "brief"),
+        cutsPath,
+      );
+      const canvas =
+        stage === "edit"
+          ? parseCanvas(
+              required(values, "size"),
+              required(values, "pad"),
+              required(values, "bg"),
+            )
+          : undefined;
 
-    const seconds = (files.length / cuts.fps).toFixed(2);
-    console.log(
-      `${outPath}: ${film.length} shots, ${files.length} frames, ${seconds} s at ${cuts.fps} fps, ${audio ? "with sound" : "no sound"}`,
-    );
-  },
-);
+      const cuts = readCuts(cutsPath);
+      const film = filmFrames(
+        cuts,
+        shotsDirectory(cutsPath, text(values, "shots")),
+        stage,
+      );
+      const files = film.flatMap((shot) => shot.files);
+
+      // The encode goes to a file beside the target and takes its place only
+      // once whole: a failed run leaves the previous film as it was.
+      const out = resolve(outPath);
+      const partial = join(dirname(out), `.partial-${process.pid}.mp4`);
+      mkdirSync(dirname(out), { recursive: true });
+
+      if (stage === "edit") {
+        encodeEdit2d(
+          film,
+          cuts.fps,
+          canvas!,
+          required(values, "crf"),
+          camera,
+          audio,
+          partial,
+          outPath,
+        );
+      } else {
+        const sequence = resolve(
+          text(values, "sequence") ?? join(dirname(cutsPath), "sequence"),
+        );
+        linkSequence(sequence, files);
+
+        // x264 in 4:2:0 needs even dimensions; a scaled draft may be odd.
+        const padFilter = "pad=ceil(iw/2)*2:ceil(ih/2)*2";
+        let ffmpegArgs: string[];
+        if (camera) {
+          const dims =
+            camera.grain.kind === "clumped"
+              ? probeFrameDimensions(files[0]!)
+              : undefined;
+          const post = buildCameraPostFilter(camera, {
+            width: dims?.width,
+            height: dims?.height,
+            fps: cuts.fps,
+            baseFilter: padFilter,
+          });
+          const filterArgs =
+            post.kind === "filter_complex"
+              ? ["-filter_complex", post.filter, "-map", post.map!]
+              : ["-vf", post.filter];
+          const audioArgs = audio
+            ? [
+                ...(post.kind === "filter_complex" ? ["-map", "1:a"] : []),
+                "-c:a",
+                "aac",
+                "-shortest",
+              ]
+            : ["-an"];
+          ffmpegArgs = [
+            ...["-loglevel", "error", "-y"],
+            ...["-framerate", String(cuts.fps)],
+            ...["-i", join(sequence, "%06d.png")],
+            ...(audio ? ["-i", audio] : []),
+            ...filterArgs,
+            ...["-c:v", "libx264", "-preset", "slow"],
+            ...["-crf", required(values, "crf")],
+            ...["-pix_fmt", "yuv420p"],
+            ...post.outputArgs,
+            ...audioArgs,
+            partial,
+          ];
+        } else {
+          ffmpegArgs = [
+            ...["-loglevel", "error", "-y"],
+            ...["-framerate", String(cuts.fps)],
+            ...["-i", join(sequence, "%06d.png")],
+            ...(audio ? ["-i", audio] : []),
+            ...["-vf", padFilter],
+            ...["-c:v", "libx264", "-preset", "slow"],
+            ...["-crf", required(values, "crf")],
+            ...["-pix_fmt", "yuv420p", "-movflags", "+faststart"],
+            ...(audio ? ["-c:a", "aac", "-shortest"] : ["-an"]),
+            partial,
+          ];
+        }
+
+        const encode = spawnSync("ffmpeg", ffmpegArgs, { encoding: "utf8" });
+        if (encode.error || encode.status !== 0) {
+          rmSync(partial, { force: true });
+          throw new ReelError(
+            `ffmpeg failed, ${outPath} is unchanged: ${encode.error?.message ?? encode.stderr.trim()}`,
+          );
+        }
+      }
+      renameSync(partial, out);
+
+      const seconds = (files.length / cuts.fps).toFixed(2);
+      const cameraNote = camera ? `, camera ${camera.slug}` : "";
+      console.log(
+        `${outPath}: ${film.length} shots, ${files.length} frames, ${seconds} s at ${cuts.fps} fps, ${audio ? "with sound" : "no sound"}${cameraNote}`,
+      );
+    },
+  );
+}
