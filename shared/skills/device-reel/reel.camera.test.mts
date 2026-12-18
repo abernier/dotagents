@@ -291,6 +291,38 @@ assert cam4.data.sensor_width == 43.8
 assert cam4.data.lens == 120.0
 assert sc4.render.use_compositing is False
 assert len(tree4.nodes) == 0
+
+# 6. Respects scene["device_reel_screen_cam_emission"] (Glare threshold >= 1.15 * cam_emission)
+class DictScene(dict):
+    def __init__(self, render, **attrs):
+        super().__init__()
+        self.render = render
+        for k, v in attrs.items():
+            setattr(self, k, v)
+
+# 6a. Blender 5.x: high cam_emission raises threshold above profile default (1.65)
+cam5 = make_cam()
+tree5 = Tree(blender5=True)
+sc5 = DictScene(SimpleNamespace(use_compositing=False, compositor_device="CPU"), compositing_node_group=tree5)
+sc5["device_reel_screen_cam_emission"] = 2.2
+mod.apply_camera_profile(sc5, cam5, "cooke-s4-vision3")
+assert abs(tree5.nodes[1].inputs["Threshold"].default_value - (1.15 * 2.2)) < 1e-6
+
+# 6b. Blender 5.x: low cam_emission preserves higher profile default (1.8)
+cam6 = make_cam()
+tree6 = Tree(blender5=True)
+sc6 = DictScene(SimpleNamespace(use_compositing=False, compositor_device="CPU"), compositing_node_group=tree6)
+sc6["device_reel_screen_cam_emission"] = 0.6
+mod.apply_camera_profile(sc6, cam6, "alexa35-master-macro")
+assert tree6.nodes[1].inputs["Threshold"].default_value == 1.8
+
+# 6c. Blender 4.x fallback also clamps attribute threshold >= 1.15 * cam_emission
+cam7 = make_cam()
+tree7 = Tree(blender5=False)
+sc7 = DictScene(SimpleNamespace(use_compositing=False), use_nodes=False, node_tree=tree7)
+sc7["device_reel_screen_cam_emission"] = 2.4
+mod.apply_camera_profile(sc7, cam7, "leica-apo-75")
+assert abs(tree7.nodes[1].threshold - (1.15 * 2.4)) < 1e-6
 `;
     const run = spawnSync(python3!, ["-c", script], { encoding: "utf8" });
     assert.equal(run.status, 0, run.stdout + run.stderr);

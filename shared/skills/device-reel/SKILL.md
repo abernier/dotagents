@@ -120,10 +120,47 @@ Angles negative fill, and an AR-coated display shader (`Coat IOR 1.35`,
   in `brief.json`; `reel-brief-check` validates it against `lighting.json`.
 - **Blender (step 6)**: load `reel.lighting.py` beside this file via
   `importlib.util.spec_from_file_location`, call
-  `rig = apply_lighting_profile(scene, "<slug>", anchor=..., device_scale=..., camera=cam_obj, screen_objects=[screen_obj], set_objects=[slab_obj], polarity="dark")`,
-  then `configure_screen_material(screen_obj, rig)` (works on Blender 4.x and
-  5.x, keeping any existing compositor Glare threshold strictly above camera
-  screen emission).
+  `rig = apply_lighting_profile(scene, "<slug>", anchor=..., device_scale=..., camera=cam_obj, screen_objects=[screen_obj], set_objects=[slab_obj, back_wall_obj], polarity="dark")`
+  (optional `backdrop_y` overrides close-wall detection from `set_objects` so
+  backdrop lights never clip behind a near wall), then
+  `configure_screen_material(screen_obj, rig)` (works on Blender 4.x and 5.x).
+
+## Three-axis pipeline separation
+
+A product film pipeline separates three orthogonal axes, each with one owner:
+
+| Axis | Owner | Decides |
+| --- | --- | --- |
+| **Art Direction / Production Design / Lookdev** | Brand / look source (`<look>.md`, set builders) | Sets, plinths, materials, palettes, typography, and profile compatibility allowlists |
+| **Lighting / Gaffer** | `device-reel` (`lighting.json`, `reel.lighting.py`) | Reusable screen-on lighting primitives: gradient scrims, Light Linking, Family of Angles flags, AgX-compensated AR screen shader |
+| **Camera / Optics** | `device-reel` (`cameras.json`, `reel.camera.py`, `reel-assemble`) | Physical sensor, lens, DoF, GPU linear compositor glare/dispersion, and film finish |
+
+Brands keep visual identity strictly in sets, materials, palettes, and
+allowlists without duplicating light rigs or camera math; `device-reel` owns
+reusable lighting and optical primitives; the consuming workflow orchestrates
+variety and rotation across releases.
+
+- **Call order (`reel.camera` <-> `reel.lighting`)**: safe in either order.
+  `apply_lighting_profile` writes `scene["device_reel_screen_cam_emission"]`
+  and raises any existing `CompositorNodeGlare` threshold to at least
+  `1.15 * cam_emission` (or the lighting profile's higher multiplier).
+  `apply_camera_profile` reads `scene.get("device_reel_screen_cam_emission")`
+  when creating `CompositorNodeGlare` and sets
+  `threshold = max(profile_threshold, 1.15 * cam_emission)`, preventing bloom
+  on UI text regardless of which helper runs first.
+
+Canonical references grounding this split:
+
+- *Light: Science and Magic* (Fil Hunter, Steven Biver, Paul Fuqua) — *family
+  of angles*, *dark-field*, and *bright-field* as universal optical primitives.
+- Peter Belanger on Apple product photography ([*The Verge*, 2013](https://theverge.com/2013/5/8/4311868/the-illusion-of-simplicity-photographer-peter-belanger-on-shooting))
+  — layered, material-driven lighting decoupled from industrial design and
+  camera body.
+- Live-action film department split (Production Design vs Gaffer/Grip vs
+  Camera Dept), e.g. [*American Cinematographer* on *Once Upon a Time in Hollywood*](https://theasc.com/article/back-in-time-making-once-upon-a-time-in-hollywood).
+- Pixar CGI pipeline separation (Production Design / Color Script vs
+  Layout/Camera vs reusable Lighting Kits): [*Post Magazine* on *Lightyear*](https://postmagazine.com/publications/2022/july-august-2022/disney-pixars-lightyear)
+  and [Production Designers Collective](https://productiondesignerscollective.org/how-do-you-define-production-design-for-animation).
 
 ## The film on disk
 
