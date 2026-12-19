@@ -400,12 +400,14 @@ legibility and contrast checks.
 ### 7. Animatic
 
 Render every shot with the brief's `engine.draft` at the look's animatic
-settings, assemble, and show the user the film:
+settings (optionally passing `--step <n>`, e.g. `--step 2` for a 30 fps draft of
+a 60 fps shot), assemble, and show the user the film:
 
 ```sh
 reel-render-shot --shot shots/<name> --blend shots/<name>/shot.blend \
-  --frames <n> --engine <draft engine> --samples <n> --percent <n>
-reel-assemble --out animatic.mp4
+  --frames <n> --engine <draft engine> --samples <n> --percent <n> [--step 2]
+reel-assemble --out animatic.mp4 [--step 2]
+reel-contact-sheet --out animatic-sheet.jpg [--step 2]
 ```
 
 The animatic is judged for story, order, framing and rhythm; its light and

@@ -144,20 +144,21 @@ function frameFolders(directory: string, stage: Stage) {
  * @param shots The shots folder.
  * @param stage The stage to read.
  */
-export function filmFrames(cuts: Cuts, shots: string, stage: Stage) {
+export function filmFrames(cuts: Cuts, shots: string, stage: Stage, step = 1) {
   const film = cuts.shots.flatMap((shot) =>
     frameFolders(join(shots, shot.name, stage), stage).map((folder) => ({
       name: folder.screen ? `${shot.name}/${folder.screen}` : shot.name,
-      frames: shot.frames,
+      frames: Math.ceil(shot.frames / step),
       directory: folder.directory,
       files: framesIn(folder.directory, STAGE_EXTENSIONS[stage]),
     })),
   );
   const wrong = film.filter((shot) => shot.files.length !== shot.frames);
   if (wrong.length > 0) {
+    const stepNote = step > 1 ? ` (step ${step})` : "";
     const lines = wrong.map(
       (shot) =>
-        `${shot.name}: ${shot.files.length} of ${shot.frames} ${stage} frames in ${shot.directory}`,
+        `${shot.name}: ${shot.files.length} of ${shot.frames} ${stage} frames${stepNote} in ${shot.directory}`,
     );
     throw new ReelError(
       `the film is incomplete, render or cut these shots again:\n${lines.join("\n")}`,

@@ -476,3 +476,46 @@ test("reel-assemble rejects an unknown --camera slug: exit 125", () => {
   assert.match(result.stderr, /unknown camera profile/);
   assert.equal(existsSync(join(directory, "film.mp4")), false);
 });
+
+test(
+  "reel-assemble and reel-contact-sheet support --step for strided draft renders",
+  { skip: noFfmpeg },
+  () => {
+    const directory = scratchDirectory();
+    writeCuts(directory, [
+      ["wide", 6],
+      ["detail", 5],
+    ]);
+    // Step 2: wide expects ceil(6/2)=3 frames (1,3,5), detail expects ceil(5/2)=3 frames (1,3,5).
+    writeFrames(directory, "wide", "graded", 3);
+    writeFrames(directory, "detail", "graded", 3);
+
+    const assemble = command("reel-assemble", directory);
+    const contactSheet = command("reel-contact-sheet", directory);
+
+    const assembled = assemble(["--out", "preview.mp4", "--step", "2"]);
+    assert.equal(assembled.status, 0, assembled.stderr);
+    assert.match(
+      assembled.stdout,
+      /2 shots, 6 frames, 0\.20 s at 30 fps, no sound, step 2/,
+    );
+    const video = probe(join(directory, "preview.mp4")).video;
+    assert.equal(video.nb_read_frames, "6");
+    assert.equal(video.r_frame_rate, "30/1");
+
+    const sheet = contactSheet(["--out", "preview-sheet.jpg", "--step", "2"]);
+    assert.equal(sheet.status, 0, sheet.stderr);
+    assert.equal(existsSync(join(directory, "preview-sheet.jpg")), true);
+
+    const badStage = assemble([
+      "--out",
+      "bad.mp4",
+      "--stage",
+      "edit",
+      "--step",
+      "2",
+    ]);
+    assert.equal(badStage.status, 125);
+    assert.match(badStage.stderr, /--step above 1 is only supported/);
+  },
+);

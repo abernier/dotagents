@@ -26,7 +26,8 @@ while [ "$1" != "--" ]; do shift; done
 shift
 out=$1
 last=\${4#1-}
-echo "stand-in engine $REEL_ENGINE samples $REEL_SAMPLES args $*"
+step=\${6:-\${REEL_FRAME_STEP:-1}}
+echo "stand-in engine $REEL_ENGINE samples $REEL_SAMPLES step $REEL_FRAME_STEP args $*"
 mkdir -p "$out"
 written=0
 frame=1
@@ -37,7 +38,7 @@ while [ "$frame" -le "$last" ] && [ "$frame" -le "\${STAND_IN_STOPS_AT:-$last}" 
     echo frame > "$file"
     written=$((written + 1))
   fi
-  frame=$((frame + 1))
+  frame=$((frame + step))
 done
 `;
 
@@ -102,7 +103,7 @@ test("a render that runs through is done in one try: exit 0", () => {
   // Engine, samples and resolution reach the Blender side.
   assert.match(
     readFileSync(join(shot, "render.log"), "utf8"),
-    /engine eevee samples 16 args .*\/graded 100 16 10 eevee$/m,
+    /engine eevee samples 16 step 1 args .*\/graded 100 16 10 eevee$/m,
   );
 });
 
@@ -271,4 +272,42 @@ test("with REEL_PROGRESS_OSC=1, standard terminal OSC 9;4 sequences are emitted 
   assert.match(result.stdout, /\x1b\]9;4;1;50\x07/);
   assert.match(result.stdout, /\x1b\]9;4;1;100\x07/);
   assert.match(result.stdout, /\x1b\]9;4;0\x07/);
+});
+
+test("--step renders every nth frame, reports strided total, and resumes cleanly: exit 0", () => {
+  const { render, frames, shot } = film();
+  const result = render(["--frames", "11", "--step", "2", "--percent", "33"], {
+    STAND_IN_DIES_AFTER: "3",
+    PINE_BOARD_TASK: "7",
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /^wide render try 1 exit .* frames 3\/6$/m);
+  assert.match(result.stdout, /^wide render try 2 exit 0 frames 6\/6$/m);
+  assert.match(
+    result.stdout,
+    /^wide DONE: 6 graded frames \(1\.\.11 step 2\)/m,
+  );
+  assert.deepEqual(frames("graded"), [
+    "0001.png",
+    "0003.png",
+    "0005.png",
+    "0007.png",
+    "0009.png",
+    "0011.png",
+  ]);
+  assert.match(
+    readFileSync(join(shot, "render.log"), "utf8"),
+    /engine eevee samples 16 step 2 args .*\/graded 33 16 11 eevee 2$/m,
+  );
+  const updates = result.stdout
+    .split("\n")
+    .filter((line) => line.startsWith("PINE_PROGRESS "))
+    .map((line) => JSON.parse(line.slice("PINE_PROGRESS ".length)));
+  assert.equal(updates.at(-1).total, 6);
+  assert.equal(updates.at(-1).current, 6);
+});
+
+test("--step below 1 is a usage error: exit 125", () => {
+  const { render } = film();
+  assert.equal(render(["--step", "0"]).status, 125);
 });
