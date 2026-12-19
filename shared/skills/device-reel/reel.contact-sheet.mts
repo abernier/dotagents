@@ -9,7 +9,14 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { main, ReelError, required, text, UsageError } from "./reel.cli.mts";
+import {
+  main,
+  ReelError,
+  required,
+  text,
+  UsageError,
+  wholeNumber,
+} from "./reel.cli.mts";
 import { filmFrames, readCuts, shotsDirectory } from "./reel.cuts.mts";
 
 const HELP = `Usage: reel-contact-sheet --out <sheet.jpg> [options]
@@ -21,6 +28,7 @@ last frame, so every cut shows both of its sides.
   --cuts <file>    the cut list (default: cuts.json)
   --shots <dir>    the shots folder (default: shots beside the cuts)
   --stage <stage>  which frames to read: graded (default) or edit
+  --step <n>       frame stride used during draft renders (default: 1)
   --tile <WxH>     the box each frame is fitted into (default: 480x270)`;
 
 /**
@@ -41,6 +49,7 @@ await main(
       cuts: { type: "string", default: "cuts.json" },
       shots: { type: "string" },
       stage: { type: "string", default: "graded" },
+      step: { type: "string", default: "1" },
       tile: { type: "string", default: "480x270" },
     },
   },
@@ -50,6 +59,12 @@ await main(
     const stage = required(values, "stage");
     if (stage !== "edit" && stage !== "graded") {
       throw new UsageError(`--stage: expected edit or graded, got ${stage}`);
+    }
+    const frameStep = wholeNumber("--step", required(values, "step"), 1);
+    if (stage === "edit" && frameStep > 1) {
+      throw new UsageError(
+        "--step above 1 is only supported with --stage graded",
+      );
     }
     const box = /^(\d+)x(\d+)$/.exec(required(values, "tile"));
     if (!box) {
@@ -62,6 +77,7 @@ await main(
       readCuts(cutsPath),
       shotsDirectory(cutsPath, text(values, "shots")),
       stage,
+      frameStep,
     );
     const tiles = film.flatMap((shot) => tilesOf(shot.files));
 

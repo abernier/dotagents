@@ -48,6 +48,7 @@ missing, short or long shot.
   --shots <dir>      the shots folder (default: shots beside the cuts)
   --sequence <dir>   where the film-order links go (default: sequence beside the cuts)
   --stage <stage>    which frames to assemble: graded (default) or edit (2D)
+  --step <n>         frame stride used during draft renders, e.g. 2 for 30 fps from 60 fps cuts (default: 1)
   --size <WxH>       even canvas size for --stage edit (default: 1280x720)
   --pad <px>         padding around each frame for --stage edit (default: 32)
   --bg <color>       backdrop color for --stage edit (default: #0e1118)
@@ -426,6 +427,7 @@ if (
         shots: { type: "string" },
         sequence: { type: "string" },
         stage: { type: "string", default: "graded" },
+        step: { type: "string", default: "1" },
         size: { type: "string", default: "1280x720" },
         pad: { type: "string", default: "32" },
         bg: { type: "string", default: "#0e1118" },
@@ -446,6 +448,12 @@ if (
       if (stage !== "edit" && stage !== "graded") {
         throw new UsageError(`--stage: expected edit or graded, got ${stage}`);
       }
+      const frameStep = wholeNumber("--step", required(values, "step"), 1);
+      if (stage === "edit" && frameStep > 1) {
+        throw new UsageError(
+          "--step above 1 is only supported with --stage graded",
+        );
+      }
       if (audio && !existsSync(audio)) {
         throw new UsageError(`--audio: no file at ${audio}`);
       }
@@ -464,10 +472,12 @@ if (
           : undefined;
 
       const cuts = readCuts(cutsPath);
+      const effectiveFps = cuts.fps / frameStep;
       const film = filmFrames(
         cuts,
         shotsDirectory(cutsPath, text(values, "shots")),
         stage,
+        frameStep,
       );
       const files = film.flatMap((shot) => shot.files);
 
@@ -505,7 +515,7 @@ if (
           const post = buildCameraPostFilter(camera, {
             width: dims?.width,
             height: dims?.height,
-            fps: cuts.fps,
+            fps: effectiveFps,
             baseFilter: padFilter,
           });
           const filterArgs =
@@ -522,7 +532,7 @@ if (
             : ["-an"];
           ffmpegArgs = [
             ...["-loglevel", "error", "-y"],
-            ...["-framerate", String(cuts.fps)],
+            ...["-framerate", String(effectiveFps)],
             ...["-i", join(sequence, "%06d.png")],
             ...(audio ? ["-i", audio] : []),
             ...filterArgs,
@@ -536,7 +546,7 @@ if (
         } else {
           ffmpegArgs = [
             ...["-loglevel", "error", "-y"],
-            ...["-framerate", String(cuts.fps)],
+            ...["-framerate", String(effectiveFps)],
             ...["-i", join(sequence, "%06d.png")],
             ...(audio ? ["-i", audio] : []),
             ...["-vf", padFilter],
@@ -558,10 +568,11 @@ if (
       }
       renameSync(partial, out);
 
-      const seconds = (files.length / cuts.fps).toFixed(2);
+      const seconds = (files.length / effectiveFps).toFixed(2);
+      const stepNote = frameStep > 1 ? `, step ${frameStep}` : "";
       const cameraNote = camera ? `, camera ${camera.slug}` : "";
       console.log(
-        `${outPath}: ${film.length} shots, ${files.length} frames, ${seconds} s at ${cuts.fps} fps, ${audio ? "with sound" : "no sound"}${cameraNote}`,
+        `${outPath}: ${film.length} shots, ${files.length} frames, ${seconds} s at ${effectiveFps} fps, ${audio ? "with sound" : "no sound"}${stepNote}${cameraNote}`,
       );
     },
   );

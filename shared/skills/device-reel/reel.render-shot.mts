@@ -46,6 +46,7 @@ graded.
   --engine <engine>  eevee or cycles (required)
   --samples <n>      render samples per pixel (required)
   --percent <n>      resolution, in percent of the file's (default: 100)
+  --step <n>         render every nth frame, e.g. 2 for a 30 fps draft of a 60 fps shot (default: 1)
   --retries <n>      how many times each step may be started (default: 6)
   --fresh            empty the shot's raw and graded folders first
   --script <file>    a Blender script to render with, in place of the skill's own; needs --grade
@@ -230,6 +231,7 @@ await main(
       engine: { type: "string" },
       samples: { type: "string" },
       percent: { type: "string", default: "100" },
+      step: { type: "string", default: "1" },
       retries: { type: "string", default: "6" },
       fresh: { type: "boolean" },
       script: { type: "string" },
@@ -243,7 +245,9 @@ await main(
     const frames = wholeNumber("--frames", required(values, "frames"), 1);
     const samples = wholeNumber("--samples", required(values, "samples"), 1);
     const percent = wholeNumber("--percent", required(values, "percent"), 1);
+    const frameStep = wholeNumber("--step", required(values, "step"), 1);
     const retries = wholeNumber("--retries", required(values, "retries"), 1);
+    const expectedFrames = Math.ceil(frames / frameStep);
     const engine = required(values, "engine");
     if (engine !== "eevee" && engine !== "cycles") {
       throw new UsageError(`--engine: expected eevee or cycles, got ${engine}`);
@@ -282,14 +286,15 @@ await main(
         ...process.env,
         REEL_ENGINE: engine,
         REEL_SAMPLES: String(samples),
+        REEL_FRAME_STEP: String(frameStep),
       },
       log: join(shot, "render.log"),
-      frames,
+      frames: expectedFrames,
       retries,
     };
     const fail = (stage: string, count: number) => {
       console.log(
-        `${name} FAILED: ${stage} incomplete, ${count} of ${frames} frames, see ${step.log}`,
+        `${name} FAILED: ${stage} incomplete, ${count} of ${expectedFrames} frames, see ${step.log}`,
       );
       process.exitCode = 1;
     };
@@ -307,7 +312,7 @@ await main(
         ],
         count: countRaw,
       });
-      if (rendered !== frames) return fail("render", rendered);
+      if (rendered !== expectedFrames) return fail("render", rendered);
       await untilComplete({
         ...step,
         label: `${name} grade`,
@@ -321,13 +326,23 @@ await main(
         command: [
           ...head,
           join(skill, "reel.render-frames.py"),
-          ...["--", graded, ...settings, String(frames), engine],
+          ...[
+            "--",
+            graded,
+            ...settings,
+            String(frames),
+            engine,
+            ...(frameStep > 1 ? [String(frameStep)] : []),
+          ],
         ],
         count: countGraded,
       });
     }
 
-    if (countGraded() !== frames) return fail("graded", countGraded());
-    console.log(`${name} DONE: ${frames} graded frames in ${graded}`);
+    if (countGraded() !== expectedFrames) return fail("graded", countGraded());
+    const stepNote = frameStep > 1 ? ` (1..${frames} step ${frameStep})` : "";
+    console.log(
+      `${name} DONE: ${expectedFrames} graded frames${stepNote} in ${graded}`,
+    );
   },
 );

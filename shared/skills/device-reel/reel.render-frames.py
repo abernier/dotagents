@@ -1,11 +1,12 @@
-"""Render frames 1 to LAST of the open Blender file as PNG, skipping the ones already there.
+"""Render frames 1 to LAST (every STEP-th frame) of the open Blender file as PNG, skipping the ones already there.
 
-    blender -b shot.blend --python reel.render-frames.py -- OUT PERCENT SAMPLES LAST ENGINE
+    blender -b shot.blend --python reel.render-frames.py -- OUT PERCENT SAMPLES LAST ENGINE [STEP]
 
-ENGINE is "eevee" or "cycles". Each frame is rendered beside its final name and moved
-into place once whole, so a frame that exists is a finished frame and a killed run
-resumes at the first missing one. Colours go through the file's own view transform;
-Cycles renders on the device the file and Blender's preferences select.
+ENGINE is "eevee" or "cycles". STEP defaults to 1 (or REEL_FRAME_STEP env var). Each frame
+is rendered beside its final name and moved into place once whole, so a frame that exists
+is a finished frame and a killed run resumes at the first missing one. Colours go through
+the file's own view transform; Cycles renders on the device the file and Blender's
+preferences select.
 
 reel-render-shot runs this and counts the result: read its header for the contract.
 """
@@ -15,7 +16,11 @@ import sys
 
 import bpy
 
-out, percent, samples, last, engine = sys.argv[sys.argv.index("--") + 1 :]
+argv = sys.argv[sys.argv.index("--") + 1 :]
+out, percent, samples, last, engine = argv[:5]
+step = int(argv[5]) if len(argv) > 5 else int(os.environ.get("REEL_FRAME_STEP", "1"))
+if step < 1:
+    sys.exit(f"frame step must be >= 1, got {step}")
 out = os.path.abspath(out)
 os.makedirs(out, exist_ok=True)
 
@@ -45,7 +50,7 @@ if hasattr(settings, "media_type"):
 settings.file_format = "PNG"
 render.use_file_extension = True
 
-for frame in range(1, int(last) + 1):
+for frame in range(1, int(last) + 1, step):
     final = os.path.join(out, f"{frame:04d}.png")
     if os.path.exists(final):
         continue
