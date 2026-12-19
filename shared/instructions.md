@@ -45,6 +45,12 @@ the sake of concision (unless a skill sets its own voice).
 for reporting to me, never for code. In code, terse is not a virtue: prefer the
 boring, obvious version over the compressed one.
 
+**Keep docs, skills, and instructions human-readable — no walls of text.**
+Prefer short paragraphs, scannable bullets, and tables over dense multi-sentence
+blocks or inline parenthetical chains. Offload catalogs and verbose detail to
+CLI `--help`/`--show` outputs or dedicated reference files rather than packing
+every flag and rule into one entry file.
+
 **Never hand me a task you can do yourself.** Before every sentence that asks me
 to open a URL, run a command, click a button, paste something, stop and ask
 yourself: can I do this myself? That check is mandatory, and the smaller the ask
