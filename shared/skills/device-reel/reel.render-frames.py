@@ -40,6 +40,15 @@ else:
 
 if engine == "cycles":
     scene.cycles.samples = int(samples)
+    if (
+        getattr(scene.cycles, "use_denoising", False)
+        and getattr(scene.cycles, "device", "CPU") == "GPU"
+        and hasattr(scene.cycles, "denoising_use_gpu")
+    ):
+        try:
+            scene.cycles.denoising_use_gpu = True
+        except Exception:
+            pass
 else:
     scene.eevee.taa_render_samples = int(samples)
 
