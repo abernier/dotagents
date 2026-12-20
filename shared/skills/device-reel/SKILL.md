@@ -362,7 +362,19 @@ the brief's `credits` as it comes in.
   `"AgX - Medium High Contrast"`, `"AgX - High Contrast"`, or `"AgX - Punchy"`).
   Calibrate emission and exposure to the UI theme without favouring one
   polarity (`Emission Strength ~ 1.0–1.05` for dark UI; `~ 0.78–0.86` with
-  `exposure <= 0` for bright light UI).
+  `exposure <= 0` for bright light UI). Under AgX, keep `target_cam_emission`
+  around `1.15–1.30` on dark UIs with bright pastel or accent widgets (meters,
+  chips, active controls) so saturated colors do not blow out into AgX's
+  highlight desaturation curve.
+- **Screen aspect-ratio parity & zero pillarbox gutters:** verify captured
+  frames match the device's native pixel dimensions and assert
+  `|tex_ar - mesh_ar| / mesh_ar <= 4%` before rendering. Never allow a guest
+  recorder to downscale or pillarbox a tall phone display into 16:9 with black
+  left/right gutters.
+- **Clean floor contact (no boxy cradle/dock behind mobile devices):** rest
+  upright phones and tablets directly on the studio floor slab — do not stack
+  stepped plinths, cradles, or rear ledges immediately behind a phone where
+  they read like a charging dock.
 
 Done when a test frame of each device shows its screen upright, unmirrored
 and filling the glass, a pixel sampled on a white area of the interface
