@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   buildCameraPostFilter,
+  buildVideoCodecArgs,
   resolveCameraProfile,
 } from "./reel.assemble.mts";
 import { UsageError } from "./reel.cli.mts";
@@ -285,7 +286,10 @@ test(
     assert.equal(video.nb_read_frames, "7");
     assert.deepEqual([video.width, video.height], [320, 180]);
     assert.equal(video.sample_aspect_ratio, "1:1");
-    assert.equal(video.pix_fmt, "yuv420p");
+    assert.equal(video.codec_name, "hevc");
+    assert.equal(video.pix_fmt, "yuv420p10le");
+    assert.equal(video.color_space, "bt709");
+    assert.equal(video.color_range, "tv");
     assert.equal(audio, 0);
   },
 );
@@ -366,7 +370,7 @@ test("2D edit assembly rejects invalid stage, odd size, oversized pad, or bad bg
   );
 });
 
-test("buildCameraPostFilter produces exact yuv444p vignette + luma or clumped grain chains", () => {
+test("buildCameraPostFilter preserves 10-bit BT.709 precision for HEVC and supports H.264", () => {
   const alexa = resolveCameraProfile("alexa35-master-macro")!;
   const lumaPost = buildCameraPostFilter(alexa, {
     baseFilter: "pad=ceil(iw/2)*2:ceil(ih/2)*2",
@@ -374,13 +378,9 @@ test("buildCameraPostFilter produces exact yuv444p vignette + luma or clumped gr
   assert.equal(lumaPost.kind, "vf");
   assert.equal(
     lumaPost.filter,
-    "pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv444p,vignette=angle=0.18:eval=init:dither=1,noise=c0s=2:c0f=t+u,format=yuv420p",
+    "pad=ceil(iw/2)*2:ceil(ih/2)*2,format=rgb24,vignette=angle=0.18:eval=init:dither=1,scale=in_range=full:out_color_matrix=bt709:out_range=tv:flags=spline+accurate_rnd+full_chroma_int,format=yuv444p10le,noise=c0s=2:c0f=t+u,format=yuv420p10le",
   );
   assert.deepEqual(lumaPost.outputArgs, [
-    "-sws_dither",
-    "ed",
-    "-x264-params",
-    "aq-mode=3:aq-strength=0.9:deblock=-1,-1",
     "-colorspace",
     "bt709",
     "-color_primaries",
@@ -392,6 +392,38 @@ test("buildCameraPostFilter produces exact yuv444p vignette + luma or clumped gr
     "-movflags",
     "+faststart+write_colr",
   ]);
+  assert.deepEqual(buildVideoCodecArgs("hevc", "8").slice(0, 12), [
+    "-c:v",
+    "libx265",
+    "-tag:v",
+    "hvc1",
+    "-preset",
+    "slow",
+    "-tune",
+    "grain",
+    "-crf",
+    "8",
+    "-pix_fmt",
+    "yuv420p10le",
+  ]);
+  assert.deepEqual(buildVideoCodecArgs("h264", "14").slice(0, 10), [
+    "-c:v",
+    "libx264",
+    "-preset",
+    "slow",
+    "-tune",
+    "grain",
+    "-crf",
+    "14",
+    "-pix_fmt",
+    "yuv420p",
+  ]);
+
+  const h264Luma = buildCameraPostFilter(alexa, {
+    baseFilter: "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+    codec: "h264",
+  });
+  assert.match(h264Luma.filter, /format=yuv444p,noise=c0s=2:c0f=t\+u,format=yuv420p$/);
 
   const cooke = resolveCameraProfile("cooke-s4-vision3")!;
   const clumpedPost = buildCameraPostFilter(cooke, {
@@ -404,7 +436,7 @@ test("buildCameraPostFilter produces exact yuv444p vignette + luma or clumped gr
   assert.equal(clumpedPost.map, "[vout]");
   assert.equal(
     clumpedPost.filter,
-    "[0:v]pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv444p,vignette=angle=0.28:eval=init:dither=1[base];color=0x808080:s=960x540:r=60,format=yuv444p,noise=c0s=8:c0f=t,scale=1920:1080:flags=bicubic[grain];[base][grain]blend=all_mode=grainmerge:all_opacity=0.22:shortest=1,format=yuv420p[vout]",
+    "[0:v]pad=ceil(iw/2)*2:ceil(ih/2)*2,format=rgb24,vignette=angle=0.28:eval=init:dither=1,scale=in_range=full:out_color_matrix=bt709:out_range=tv:flags=spline+accurate_rnd+full_chroma_int,format=yuv444p10le[base];color=0x808080:s=960x540:r=60,format=yuv444p,noise=c0s=8:c0f=t,scale=1920:1080:flags=bicubic,format=yuv444p10le[grain];[base][grain]blend=all_mode=grainmerge:all_opacity=0.22:shortest=1,format=yuv420p10le[vout]",
   );
 
   assert.throws(
@@ -429,7 +461,9 @@ test(
     assert.match(luma.stdout, /camera alexa35-master-macro/);
     const lumaVideo = probe(join(directory, "alexa.mp4")).video;
     assert.equal(lumaVideo.nb_read_frames, "7");
-    assert.equal(lumaVideo.pix_fmt, "yuv420p");
+    assert.equal(lumaVideo.codec_name, "hevc");
+    assert.equal(lumaVideo.codec_tag_string, "hvc1");
+    assert.equal(lumaVideo.pix_fmt, "yuv420p10le");
     assert.equal(lumaVideo.color_space, "bt709");
     assert.equal(lumaVideo.color_range, "tv");
 
@@ -443,9 +477,25 @@ test(
     assert.match(clumped.stdout, /camera cooke-s4-vision3/);
     const clumpedVideo = probe(join(directory, "cooke.mp4")).video;
     assert.equal(clumpedVideo.nb_read_frames, "7");
-    assert.equal(clumpedVideo.pix_fmt, "yuv420p");
+    assert.equal(clumpedVideo.codec_name, "hevc");
+    assert.equal(clumpedVideo.pix_fmt, "yuv420p10le");
     assert.equal(clumpedVideo.color_space, "bt709");
     assert.equal(clumpedVideo.color_range, "tv");
+
+    const h264 = assemble([
+      "--out",
+      "alexa-h264.mp4",
+      "--camera",
+      "alexa35-master-macro",
+      "--codec",
+      "h264",
+    ]);
+    assert.equal(h264.status, 0, h264.stderr);
+    const h264Video = probe(join(directory, "alexa-h264.mp4")).video;
+    assert.equal(h264Video.codec_name, "h264");
+    assert.equal(h264Video.pix_fmt, "yuv420p");
+    assert.equal(h264Video.color_space, "bt709");
+    assert.equal(h264Video.color_range, "tv");
   },
 );
 

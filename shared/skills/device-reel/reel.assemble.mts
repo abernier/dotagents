@@ -55,15 +55,17 @@ missing, short or long shot.
   --brief <file>     brief.json to read default camera from (default: brief.json beside --cuts)
   --camera <slug>    optical film-finish profile from cameras.json (or "none" to disable)
   --audio <file>     a sound track; without it the film has no audio stream
-  --crf <n>          x264 quality, lower is better (default: 18)`;
+  --codec <name>     video codec: hevc (default, 10-bit hvc1) or h264 (8-bit yuv420p)
+  --crf <n>          encoder quality, lower is better (default: 8 for hevc, 14 for h264)`;
+
+export type VideoCodec = "hevc" | "h264";
 
 const COLOR = /^(#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?|[a-zA-Z]+)$/;
 
-const CAMERA_OUTPUT_ARGS = [
-  "-sws_dither",
-  "ed",
-  "-x264-params",
-  "aq-mode=3:aq-strength=0.9:deblock=-1,-1",
+const BT709_SCALE =
+  "scale=in_range=full:out_color_matrix=bt709:out_range=tv:flags=spline+accurate_rnd+full_chroma_int";
+
+const BT709_COLOR_ARGS = [
   "-colorspace",
   "bt709",
   "-color_primaries",
@@ -76,6 +78,45 @@ const CAMERA_OUTPUT_ARGS = [
   "+faststart+write_colr",
 ] as const;
 
+/**
+ * Resolves the ffmpeg video codec, pixel format, quality, and BT.709 color tags.
+ *
+ * @param codec Target codec (`hevc` 10-bit default, or `h264` 8-bit).
+ * @param crf Quality factor string.
+ */
+export function buildVideoCodecArgs(codec: VideoCodec, crf: string): string[] {
+  if (codec === "h264") {
+    return [
+      "-c:v",
+      "libx264",
+      "-preset",
+      "slow",
+      "-tune",
+      "grain",
+      "-crf",
+      crf,
+      "-pix_fmt",
+      "yuv420p",
+      ...BT709_COLOR_ARGS,
+    ];
+  }
+  return [
+    "-c:v",
+    "libx265",
+    "-tag:v",
+    "hvc1",
+    "-preset",
+    "slow",
+    "-tune",
+    "grain",
+    "-crf",
+    crf,
+    "-pix_fmt",
+    "yuv420p10le",
+    ...BT709_COLOR_ARGS,
+  ];
+}
+
 export interface CameraPostFilterOptions {
   /** Frame width in pixels (required for clumped grain). */
   width?: number;
@@ -85,6 +126,8 @@ export interface CameraPostFilterOptions {
   fps?: number;
   /** Optional preceding video filter chain (e.g. padding or scaling). */
   baseFilter?: string;
+  /** Target codec (`hevc` keeps 10-bit `yuv420p10le`, `h264` outputs `yuv420p`). */
+  codec?: VideoCodec;
 }
 
 export interface CameraPostFilter {
@@ -94,33 +137,41 @@ export interface CameraPostFilter {
   filter: string;
   /** Output pad label when `kind === "filter_complex"`. */
   map?: string;
-  /** Extra x264, dithering, and BT.709 color-tag arguments for ffmpeg. */
+  /** Extra BT.709 color-tag and faststart arguments for ffmpeg. */
   outputArgs: string[];
 }
 
 /**
- * Builds the ffmpeg finishing filter chain (vignette + film grain in `yuv444p`
- * before `format=yuv420p`) and BT.709/x264 output flags for an active camera
- * profile.
+ * Builds the ffmpeg finishing filter chain (full-range RGB vignette -> explicit
+ * BT.709 conversion -> film grain -> target YUV pixel format) and BT.709 color
+ * tags for an active camera profile.
+ *
+ * Vignette runs in full-range `rgb24` before BT.709 conversion so ffmpeg never
+ * silently downgrades a 10-bit stream to 8-bit limited-range YUV.
  *
  * @param profile Resolved camera profile from `cameras.json`.
- * @param options Frame geometry, fps, and optional preceding filter chain.
+ * @param options Frame geometry, fps, codec, and optional preceding filter chain.
  */
 export function buildCameraPostFilter(
   profile: CameraProfile,
   options: CameraPostFilterOptions = {},
 ): CameraPostFilter {
+  const codec: VideoCodec = options.codec ?? "hevc";
+  const workFmt = codec === "hevc" ? "yuv444p10le" : "yuv444p";
+  const outFmt = codec === "hevc" ? "yuv420p10le" : "yuv420p";
   const baseFilter = options.baseFilter?.trim() || undefined;
   const vignette = `vignette=angle=${profile.vignetteAngle}:eval=init:dither=1`;
-  const outputArgs = [...CAMERA_OUTPUT_ARGS];
+  const outputArgs = [...BT709_COLOR_ARGS];
 
   if (profile.grain.kind === "luma") {
     const chain = [
       baseFilter,
-      "format=yuv444p",
+      "format=rgb24",
       vignette,
+      BT709_SCALE,
+      `format=${workFmt}`,
       `noise=c0s=${profile.grain.strength}:c0f=t+u`,
-      "format=yuv420p",
+      `format=${outFmt}`,
     ].filter((part): part is string => Boolean(part));
     return {
       kind: "vf",
@@ -151,9 +202,9 @@ export function buildCameraPostFilter(
   const basePrefix = baseFilter ? `${baseFilter},` : "";
 
   const filter = [
-    `[0:v]${basePrefix}format=yuv444p,${vignette}[base]`,
-    `color=0x808080:s=${halfW}x${halfH}:r=${fps},format=yuv444p,noise=c0s=${profile.grain.noiseStrength}:c0f=t,scale=${width}:${height}:flags=bicubic[grain]`,
-    `[base][grain]blend=all_mode=grainmerge:all_opacity=${profile.grain.opacity}:shortest=1,format=yuv420p[vout]`,
+    `[0:v]${basePrefix}format=rgb24,${vignette},${BT709_SCALE},format=${workFmt}[base]`,
+    `color=0x808080:s=${halfW}x${halfH}:r=${fps},format=yuv444p,noise=c0s=${profile.grain.noiseStrength}:c0f=t,scale=${width}:${height}:flags=bicubic,format=${workFmt}[grain]`,
+    `[base][grain]blend=all_mode=grainmerge:all_opacity=${profile.grain.opacity}:shortest=1,format=${outFmt}[vout]`,
   ].join(";");
 
   return {
@@ -305,6 +356,7 @@ function encodeEdit2d(
   film: { name: string; files: string[] }[],
   fps: number,
   canvas: { width: number; height: number; pad: number; bg: string },
+  codec: VideoCodec,
   crf: string,
   camera: CameraProfile | null,
   audio: string | undefined,
@@ -331,8 +383,11 @@ function encodeEdit2d(
         height: canvas.height,
         fps,
         baseFilter,
+        codec,
       })
     : null;
+  const outFmt = codec === "hevc" ? "yuv420p10le" : "yuv420p";
+  const codecArgs = buildVideoCodecArgs(codec, crf);
 
   const scratch = mkdtempSync(join(tmpdir(), "reel-assemble-2d-"));
   try {
@@ -355,7 +410,7 @@ function encodeEdit2d(
         ? post.kind === "filter_complex"
           ? ["-filter_complex", post.filter, "-map", post.map!]
           : ["-vf", post.filter]
-        : ["-vf", `${baseFilter},format=yuv420p`];
+        : ["-vf", `${baseFilter},${BT709_SCALE},format=${outFmt}`];
       const shotEncode = spawnSync(
         "ffmpeg",
         [
@@ -363,10 +418,7 @@ function encodeEdit2d(
           ...["-framerate", String(fps)],
           ...["-i", join(shotSequence, `%06d${ext}`)],
           ...filterArgs,
-          ...["-c:v", "libx264", "-preset", "slow"],
-          ...["-crf", crf],
-          ...["-pix_fmt", "yuv420p"],
-          ...(post ? post.outputArgs : []),
+          ...codecArgs,
           "-an",
           clip,
         ],
@@ -394,8 +446,9 @@ function encodeEdit2d(
         ...[
           "-c:v",
           "copy",
+          ...(codec === "hevc" ? ["-tag:v", "hvc1"] : []),
           "-movflags",
-          post ? "+faststart+write_colr" : "+faststart",
+          "+faststart+write_colr",
         ],
         ...(audio ? ["-c:a", "aac", "-shortest"] : ["-an"]),
         partial,
@@ -434,7 +487,8 @@ if (
         brief: { type: "string" },
         camera: { type: "string" },
         audio: { type: "string" },
-        crf: { type: "string", default: "18" },
+        codec: { type: "string", default: "hevc" },
+        crf: { type: "string" },
       },
     },
     (values) => {
@@ -442,6 +496,14 @@ if (
       const cutsPath = required(values, "cuts");
       const stage = required(values, "stage");
       const audio = text(values, "audio");
+      const codecRaw = required(values, "codec");
+      if (codecRaw !== "hevc" && codecRaw !== "h264") {
+        throw new UsageError(
+          `--codec: expected hevc or h264, got ${codecRaw}`,
+        );
+      }
+      const codec: VideoCodec = codecRaw;
+      const crf = text(values, "crf") ?? (codec === "hevc" ? "8" : "14");
       if (extname(outPath) !== ".mp4") {
         throw new UsageError(`--out: expected an .mp4 file, got ${outPath}`);
       }
@@ -492,7 +554,8 @@ if (
           film,
           cuts.fps,
           canvas!,
-          required(values, "crf"),
+          codec,
+          crf,
           camera,
           audio,
           partial,
@@ -504,8 +567,10 @@ if (
         );
         linkSequence(sequence, files);
 
-        // x264 in 4:2:0 needs even dimensions; a scaled draft may be odd.
+        // 4:2:0 encoding needs even dimensions; a scaled draft may be odd.
         const padFilter = "pad=ceil(iw/2)*2:ceil(ih/2)*2";
+        const outFmt = codec === "hevc" ? "yuv420p10le" : "yuv420p";
+        const codecArgs = buildVideoCodecArgs(codec, crf);
         let ffmpegArgs: string[];
         if (camera) {
           const dims =
@@ -517,6 +582,7 @@ if (
             height: dims?.height,
             fps: effectiveFps,
             baseFilter: padFilter,
+            codec,
           });
           const filterArgs =
             post.kind === "filter_complex"
@@ -536,10 +602,7 @@ if (
             ...["-i", join(sequence, "%06d.png")],
             ...(audio ? ["-i", audio] : []),
             ...filterArgs,
-            ...["-c:v", "libx264", "-preset", "slow"],
-            ...["-crf", required(values, "crf")],
-            ...["-pix_fmt", "yuv420p"],
-            ...post.outputArgs,
+            ...codecArgs,
             ...audioArgs,
             partial,
           ];
@@ -549,10 +612,8 @@ if (
             ...["-framerate", String(effectiveFps)],
             ...["-i", join(sequence, "%06d.png")],
             ...(audio ? ["-i", audio] : []),
-            ...["-vf", padFilter],
-            ...["-c:v", "libx264", "-preset", "slow"],
-            ...["-crf", required(values, "crf")],
-            ...["-pix_fmt", "yuv420p", "-movflags", "+faststart"],
+            ...["-vf", `${padFilter},${BT709_SCALE},format=${outFmt}`],
+            ...codecArgs,
             ...(audio ? ["-c:a", "aac", "-shortest"] : ["-an"]),
             partial,
           ];

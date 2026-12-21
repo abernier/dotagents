@@ -284,6 +284,15 @@ class Node:
         elif kind == "ShaderNodeBsdfDiffuse":
             self.inputs.extend([Socket("Color", (0, 0, 0, 1)), Socket("Roughness", 0.5)])
             self.outputs.append(Socket("BSDF"))
+        elif kind == "ShaderNodeBsdfGlossy":
+            self.inputs.extend([Socket("Color", (0.8, 0.8, 0.8, 1.0)), Socket("Roughness", 0.5)])
+            self.outputs.append(Socket("BSDF"))
+        elif kind == "ShaderNodeFresnel":
+            self.inputs.append(Socket("IOR", 1.45))
+            self.outputs.append(Socket("Fac"))
+        elif kind == "ShaderNodeMixShader":
+            self.inputs.extend([Socket("Fac", 0.5), Socket("Shader"), Socket("Shader")])
+            self.outputs.append(Socket("Shader"))
         elif kind == "ShaderNodeBsdfPrincipled":
             self.inputs.extend([
                 Socket("Base Color", (0.8, 0.8, 0.8, 1.0)),
@@ -619,10 +628,15 @@ assert mat_info["coat_ior"] == 1.35
 assert mat_info["coat_roughness"] == 0.012
 
 nt = existing_mat.node_tree
-bsdf = [n for n in nt.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"][0]
-assert bsdf.inputs["Coat IOR"].default_value == 1.35
-assert bsdf.inputs["Coat Roughness"].default_value == 0.012
-assert bsdf.inputs["Specular IOR Level"].default_value == 0.0
+emission_node = [n for n in nt.nodes if n.bl_idname == "ShaderNodeEmission"][0]
+glossy_node = [n for n in nt.nodes if n.bl_idname == "ShaderNodeBsdfGlossy"][0]
+fresnel_node = [n for n in nt.nodes if n.bl_idname == "ShaderNodeFresnel"][0]
+mix_shader_node = [n for n in nt.nodes if n.bl_idname == "ShaderNodeMixShader"][0]
+assert fresnel_node.inputs["IOR"].default_value == 1.35
+assert glossy_node.inputs["Roughness"].default_value == 0.012
+assert glossy_node.inputs["Color"].default_value == (1.0, 1.0, 1.0, 1.0)
+assert emission_node is not None and mix_shader_node is not None
+assert not [n for n in nt.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"]
 mix = [n for n in nt.nodes if n.bl_idname == "ShaderNodeMix"][0]
 assert mix.data_type == "FLOAT"
 assert math.isclose(mix.inputs["A"].default_value, rig4["spill_emission"], rel_tol=1e-6)

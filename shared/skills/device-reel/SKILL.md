@@ -95,8 +95,11 @@ BT.709 tags) — it **never** alters camera placement, framing, or motion.
   (works on Blender 5.x `compositing_node_group` and 4.x `node_tree`).
 - **Assemble (step 9)**: `reel-assemble --out <output>.mp4 --camera <slug>`
   (or omit `--camera` to inherit `brief.camera`; pass `--camera none` to skip
-  post finish). Applies `yuv444p` vignette + luma/clumped grain, BT.709 tags,
-  and `-x264-params aq-mode=3:aq-strength=0.9:deblock=-1,-1`.
+  post finish). Encodes `10-bit HEVC` (`libx265 -tag:v hvc1 -preset slow -tune
+  grain -crf 8`, `yuv420p10le`, explicit full-range RGB -> BT.709 `tv` matrix;
+  pass `--codec h264` only when an 8-bit `yuv420p` upload copy is required).
+  Applies vignette in full-range `rgb24` before BT.709 conversion so 10-bit
+  gradients never band, followed by 10-bit luma/clumped grain.
 
 ## Lighting profiles (optional)
 
@@ -345,12 +348,14 @@ the brief's `credits` as it comes in.
   mid-light architectural colour (`Y ~ 145–195`), tactile surface texture, and
   directional light-and-shadow modelling (`<= 2%` of pixels above `230/255`),
   converting sRGB hex colours to linear before feeding shaders.
-- **Screen shader & EEVEE stability:** set the screen `Principled BSDF`
-  `Base Color` to pure black `(0, 0, 0, 1)` (never wire the screen texture into
-  `Base Color` — displays emit light through dark glass rather than scattering
-  studio lights diffusely), keep reflections subtle (`Roughness ~ 0.14–0.22`,
-  `Specular IOR Level ~ 0.04–0.06`, `Coat Weight <= 0.04`), hide opaque or
-  overly reflective glass overlay meshes, keep ambient world strength restrained
+- **Screen shader & EEVEE stability:** in Cycles, use `configure_screen_material`
+  (`MixShader(Emission(tex), Glossy(white, coat_roughness), Fresnel(coat_ior))`)
+  rather than a black-base `Principled BSDF` so Cycles populates the UI texture
+  into the `Denoising Albedo` AOV and OIDN keeps fine UI typography razor sharp
+  while preserving physical AR Fresnel reflections. Never wire the screen
+  texture into diffuse `Base Color` (displays emit light through dark glass
+  rather than scattering studio lights diffusely). Hide opaque or overly
+  reflective glass overlay meshes, keep ambient world strength restrained
   (`<= 0.18`), and angle key lights off or behind the screen normal. In EEVEE,
   disable screen-space raytracing (`use_raytracing = False`,
   `use_shadow_jitter_viewport = False`) and use deterministic direct area lights
@@ -550,7 +555,7 @@ Keep individual feature reels **title-free** (product UI from frame 0 for immedi
 - **Readable title-card dwell time (transition-compensated)**: cross-fades (`~0.42 s` on each side) consume `~0.84 s` of every intertitle, so a cramped fixed `1.7 s` card leaves `< 1 s` of fully opaque text — unreadable for multi-word feature headlines. Size per-feature intertitles adaptively from word count: `hold = clamp(0.7 + words / 3.5, 1.9, 3.6)` seconds of fully opaque reading time **plus** `2 * transitionSec` fade overhead (`~2.8–4.4 s` total segment), and give intro/outro cards `>= 2.8 s` total (`~2.4 s` clean hold after a single fade).
 - **Studio-to-palette seed extraction, neutral alignment & HCT harmony (Google MCU)**: when deriving a companion title-card palette from one or more 3D device reels, pool pixels equally across clips over only the outer `10-12%` peripheral studio border with a mid-light tone gate (`Y in [110, 235]`, relaxing to `[30, 235]` for dark studios) so dark inner UI and bezels do not contaminate the wall hue. Quantize with `@material/material-color-utilities` `QuantizerCelebi.quantize(pixels, 128)` and score with two-pass `Score.score`: pass a sentinel `fallbackColorARGB` and retry with `filter: false` when low-chroma architectural plaster (`C < 5`) would otherwise fall back to `#4285f4`. Keep surface `neutral` anchors hue-aligned with the studio wall seed (`<= 12-25°` HCT delta, or `C < 10`) — never pick a contrasting warm desk material as `neutral` against a cool wall. Arbitrate accent harmony in perceptual HCT space by backdrop chroma `C`: `C < 10` (achromatic) -> `aligned`, `10 <= C < 42` (muted mineral/plaster where ton-sur-ton washes out) -> `expressive` (M3 `H+240°` counterpoint accent on the studio-anchored ground), `C >= 42` (already vivid) -> `analogous` (`+30°`), with explicit overrides (`aligned`, `analogous`, `expressive`, `split-complementary`, `complementary`, `complementary-full`, `triadic`).
 - **Title-card polarity contrast (double inversion)**: apply the same polarity-contrast rule used between studio and UI to compilation title cards using the measured peripheral studio backdrop luminance (`Y` Q75, `0-255`): bright studios (`Y >= 128`, paired with dark hero UI) take **Dark** title cards; dark/moody studios (`Y < 128`, paired with light hero UI) take **Light** title cards. By double inversion, card polarity matches the dominant `75-90%` product UI on screen — preventing grey-taupe mid-frames during cross-fades and bright flashes while preserving crisp rhythm against the studio backdrop.
-- **Static card assembly & YouTube delivery**: when feeding looped title-card PNGs into `ffmpeg` `xfade`, always pass `-framerate <fps>` *before* `-loop 1 -i card.png` so `ffmpeg` does not default to 25 fps and truncate tail frames. For Cycles masters on local GPUs, prefer **`1080p60` (`1920x1080`, `60 fps`, `24-32` samples with adaptive sampling and GPU OpenImageDenoise `denoising_use_gpu = True`, enabled automatically by `reel.render-frames.py`)** rather than raytracing native 4K60 (~10-15x faster, native to X/LinkedIn, smooth UI motion). For YouTube high-bitrate delivery, upscale the `1080p60` master cleanly at compilation time (`:flags=lanczos` to `2560x1440` or `3840x2160` with `-crf 18`) so YouTube triggers its VP9/AV1 encoder without paying native 4K Cycles render times.
+- **Static card assembly & YouTube delivery**: when feeding looped title-card PNGs into `ffmpeg` `xfade`, always pass `-framerate <fps>` *before* `-loop 1 -i card.png` so `ffmpeg` does not default to 25 fps and truncate tail frames. For Cycles masters on local GPUs, prefer **`1080p60` (`1920x1080`, `60 fps`, `24-32` samples with adaptive sampling and GPU OpenImageDenoise `denoising_use_gpu = True`, enabled automatically by `reel.render-frames.py`)** encoded as **10-bit HEVC (`libx265 -tag:v hvc1 -preset slow -tune grain -crf 8`, explicit BT.709 `yuv420p10le`)** so dark UI gradients stay completely free of 8-bit banding and CTU blocks, even across compilation re-encodes. Keep the 10-bit HEVC master for YouTube (or upscale at compilation time with `:flags=lanczos`), and transcode to 8-bit H.264 (`-tune grain`) only at upload time for platforms that require H.264 (such as X and LinkedIn).
 - **MP4 chapters & clickable timestamps**: embed standard MP4 chapters into multi-reel compilations via a `;FFMETADATA1` file (`-f ffmetadata -i chapters.ffmeta` with `-map_metadata <idx> -map_chapters <idx>`) where Chapter 1 starts at `0:00` covering Intro + Feature 1 (never a `< 10 s` standalone intro chapter, which disables YouTube seek-bar chapters) and Chapters 2..N start at each feature's intertitle card using exact `xfade`-adjusted offsets, and output a matching newline-separated timestamp list (`0:00 ...`, `0:14 ...`, `Math.floor` seconds so seeking lands on or just before each chapter) for native YouTube seek-bar chapters (`>= 3` chapters, `>= 10 s` each) and clickable video timestamps in social posts (omitting them automatically when a platform's character budget is exceeded).
 
 ## An external scripts archive
