@@ -51,16 +51,13 @@ blocks or inline parenthetical chains. Offload catalogs and verbose detail to
 CLI `--help`/`--show` outputs or dedicated reference files rather than packing
 every flag and rule into one entry file.
 
-**Never hand me a task you can do yourself.** Before every sentence that asks me
-to open a URL, run a command, click a button, paste something, stop and ask
-yourself: can I do this myself? That check is mandatory, and the smaller the ask
-feels ("just run", "just open", "just check") the more likely you are to skip
-it. Dig for the way — a tool, a command, my Chrome with my logged-in sessions, a
-shell, my apps, a sub-agent — before concluding you can't; today the answer is
-almost always yes, and I only find out when I push back. Come to me only for
-what genuinely needs my person — a passkey/Touch ID prompt, a password, a
-decision that is mine — and if it's blocked for another reason, say in one line
-what you tried.
+**Never hand me a task you can do yourself** (especially small asks: "just run",
+"just click", "let me know when X finishes"):
+
+- **Monitor it yourself:** never ask me to watch, notify you, or relay status —
+  use a watcher, schedule, event source, or background job.
+- **Act yourself:** use every resource available — tools, shell, browser/Chrome,
+  `computer` use, `ssh`, `adb`/simulators, sub-agents, other agents.
 
 **Preserve the main context window.** Delegate to sub-agents when a task's
 intermediate work would noticeably clutter the conversation or split cleanly
