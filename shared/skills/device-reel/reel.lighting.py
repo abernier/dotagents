@@ -1629,8 +1629,10 @@ def configure_screen_material(
 ) -> dict[str, Any]:
     """Configure a physical AR-coated screen shader with Light Path camera/spill split.
 
-    - Principled BSDF: Base Color=(0.004, 0.004, 0.004, 1.0), Roughness=0.08,
-      Specular IOR Level=0.0, Coat Weight=1.0, Coat IOR=1.35, Coat Roughness=0.012.
+    - Uses `MixShader(Emission(tex), Glossy(white, coat_roughness), Fresnel(coat_ior))`
+      instead of a black-base `Principled BSDF`, so Cycles writes the UI texture into
+      the `Denoising Albedo` AOV and OIDN preserves fine text cleanly while keeping
+      physical Fresnel AR glass reflection (`~2.2%` at normal incidence for IOR 1.35).
     - Light Path (`Is Camera Ray`) -> Mix (FLOAT) splits:
       * Camera ray: `target_cam_emission * 2**(-exposure)` for crisp AgX UI whites.
       * Non-camera ray: `screen_spill * 2**(-exposure)` for physical colored UI spill.
@@ -1724,23 +1726,14 @@ def configure_screen_material(
 
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputMaterial")
-    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    emission = nt.nodes.new("ShaderNodeEmission")
+    glossy = nt.nodes.new("ShaderNodeBsdfGlossy")
+    fresnel = nt.nodes.new("ShaderNodeFresnel")
+    mix_shader = nt.nodes.new("ShaderNodeMixShader")
 
-    base_color = tuple(float(c) for c in defaults.get("baseColor", (0.004, 0.004, 0.004, 1.0)))
-    _get_socket(bsdf.inputs, "Base Color").default_value = base_color
-    _get_socket(bsdf.inputs, "Roughness").default_value = float(defaults.get("roughness", 0.08))
-    if _has_socket(bsdf.inputs, "Specular IOR Level"):
-        _get_socket(bsdf.inputs, "Specular IOR Level").default_value = float(
-            defaults.get("specularIorLevel", 0.0)
-        )
-    if _has_socket(bsdf.inputs, "Coat Weight"):
-        _get_socket(bsdf.inputs, "Coat Weight").default_value = float(
-            defaults.get("coatWeight", 1.0)
-        )
-    if _has_socket(bsdf.inputs, "Coat IOR"):
-        _get_socket(bsdf.inputs, "Coat IOR").default_value = resolved_coat_ior
-    if _has_socket(bsdf.inputs, "Coat Roughness"):
-        _get_socket(bsdf.inputs, "Coat Roughness").default_value = resolved_coat_rough
+    _get_socket(glossy.inputs, "Color").default_value = (1.0, 1.0, 1.0, 1.0)
+    _get_socket(glossy.inputs, "Roughness").default_value = resolved_coat_rough
+    _get_socket(fresnel.inputs, "IOR").default_value = resolved_coat_ior
 
     lp = nt.nodes.new("ShaderNodeLightPath")
     mix_em = nt.nodes.new("ShaderNodeMix")
@@ -1749,7 +1742,7 @@ def configure_screen_material(
     _get_socket(mix_em.inputs, "B").default_value = cam_emission
 
     nt.links.new(_get_socket(lp.outputs, "Is Camera Ray"), _get_socket(mix_em.inputs, "Factor"))
-    nt.links.new(_get_socket(mix_em.outputs, "Result"), _get_socket(bsdf.inputs, "Emission Strength"))
+    nt.links.new(_get_socket(mix_em.outputs, "Result"), _get_socket(emission.inputs, "Strength"))
 
     chosen_image = image
     if chosen_image is None and image_path is not None:
@@ -1778,8 +1771,11 @@ def configure_screen_material(
     if hasattr(tex, "extension"):
         tex.extension = "CLIP"
 
-    nt.links.new(_get_socket(tex.outputs, "Color"), _get_socket(bsdf.inputs, "Emission Color"))
-    nt.links.new(_get_socket(bsdf.outputs, "BSDF"), _get_socket(out.inputs, "Surface"))
+    nt.links.new(_get_socket(tex.outputs, "Color"), _get_socket(emission.inputs, "Color"))
+    nt.links.new(_get_socket(fresnel.outputs, "Fac"), _get_socket(mix_shader.inputs, "Fac"))
+    nt.links.new(_get_socket(emission.outputs, "Emission"), mix_shader.inputs[1])
+    nt.links.new(_get_socket(glossy.outputs, "BSDF"), mix_shader.inputs[2])
+    nt.links.new(_get_socket(mix_shader.outputs, "Shader"), _get_socket(out.inputs, "Surface"))
 
     if scene is not None:
         _store_scene_prop(scene, SCREEN_CAM_EMISSION_SCENE_KEY, cam_emission)
