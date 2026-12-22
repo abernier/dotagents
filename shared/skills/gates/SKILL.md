@@ -63,6 +63,8 @@ A changesets "Version Packages" PR merges the same way, provided `.changeset/con
 
 Mark it ready — `gh pr ready` — when the branch is one you would merge. That is the same explicit go the commit and the push need, not a step to fold into the opening. Nothing in CI reads the flag, so this is etiquette rather than economy: the reader is what a draft protects.
 
+Before `gh pr ready`, if `git diff <base>...HEAD` changes visible UI, run `pr-evidence` to attach X-Ray Mobile + Desktop captures under `## Evidence` (or note `no-visual-change` when UI files changed only in non-visual logic).
+
 ## Commits are the developer's call
 
 Propose the commit, the push, the PR with its full details, and wait for an explicit go. Never run them silently.

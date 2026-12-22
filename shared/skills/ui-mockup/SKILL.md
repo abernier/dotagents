@@ -50,6 +50,7 @@ Full-screen real-app captures hide what is new vs reused from the existing app. 
   - **Modified** (calm, low-contrast slate/indigo, e.g. `#818cf8` corners at ~70% and dashed border at ~28%): existing components adapted in state, props, copy, or menu items — stays quiet.
   - **Unframed = unchanged**: leave untouched existing chrome unframed so 90% of the screen stays clean.
 - **Let the legend speak**: put a compact monospace legend (`New`, `Modified`, `Unframed = unchanged`) and an interactive `X-Ray: ON/OFF` toggle button in the artboard header. Never repeat status words (`New`, `Existing`, `Unchanged`) on individual zones — only attach a tiny factual monospace note when helpful (e.g. `disabled`, `copy`, `Mode: Read-only`).
+- **Use `xray-artboard` instead of hand-writing wrappers**: generate validated `1700×960` HTML artboards (`<meta name="pine-artboard">`) via `xray-artboard render --spec spec.json --out-dir <dir>` and verify DOM gate JSON reports via `xray-artboard check-gate gate.json`. For post-implementation PR visual evidence, see [`pr-evidence`](../pr-evidence/SKILL.md).
 
 ## 6. Completion criterion
 
