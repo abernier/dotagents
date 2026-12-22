@@ -93,7 +93,9 @@ Never an inventory, no follow-up ticket.
 One sub-agent on the same diff for what the review axes do not target:
 well-judged tests or stories for introduced features not yet covered, proposed
 without forcing them; documentation and comments the change makes stale or
-leaves missing, the README first.
+leaves missing, the README first; and, when the diff changes visible UI, whether
+the PR body includes X-Ray visual evidence (`pr-evidence`) or an explicit
+`no-visual-change` note.
 
 ### E. Simplification: the built-in `simplify`
 
