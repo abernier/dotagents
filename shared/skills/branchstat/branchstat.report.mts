@@ -80,7 +80,7 @@ interface FileRow {
   n: number;
   /** Lines touched, `a + m + r` — how the report ranks. */
   c: number;
-  /** Whether its module is new: no file of the family existed at the base. */
+  /** Whether its unit is new: dot-family absent at base (`dot`), or file absent at base (`dir`). */
   fresh: boolean;
   /** Prefix kept ahead of every segment (directory in `dot` mode, "" in `dir`). */
   pre: string;
@@ -750,12 +750,17 @@ function segs(path: string) {
   return { pre: dir === "" ? "" : `${dir}/`, s };
 }
 
-/** Key identifying whether a file's module already existed at the merge base. */
+/**
+ * Key identifying whether a file's module already existed at the merge base.
+ * - `dot`: the dot-family (`dir/Plane` for `dir/Plane.tile.ts`), so adding a
+ *   sibling file to an existing family still counts as growth of that module.
+ * - `dir`: the file path itself — in directory-structured repos (flat `src/`,
+ *   packages, component folders) each file is a module, so any newly created
+ *   file is excluded from `net net` even when its parent directory existed.
+ */
 function moduleKey(path: string): string {
+  if (cfg.rollup === "dir") return path;
   const { pre, s } = segs(path);
-  if (cfg.rollup === "dir") {
-    return s.length > 1 ? s.slice(0, -1).join("/") : s[0];
-  }
   return pre + s[0];
 }
 
@@ -1065,12 +1070,14 @@ const perModule =
         "</details>",
       ];
 
+const netnetUnit = cfg.rollup === "dir" ? "files" : "modules";
+
 const out =
   render === "md"
     ? [
         title,
         "",
-        `**${sign(tAdded.source - tRem.source)} net lines of source** (${sign(netnet("source"))} net net, new modules left out) · tests ${sign(tAdded.tests - tRem.tests)} · config ${sign(tAdded.config - tRem.config)}`,
+        `**${sign(tAdded.source - tRem.source)} net lines of source** (${sign(netnet("source"))} net net, new ${netnetUnit} left out) · tests ${sign(tAdded.tests - tRem.tests)} · config ${sign(tAdded.config - tRem.config)}`,
         "",
         `\`${base}\` → \`${tip}\` · ${stat}`,
         "",
@@ -1080,7 +1087,7 @@ const out =
         "",
         ...perModule,
         "",
-        '<sub>The total above is the whole diff, as GitHub counts it. The breakdown below it excludes lockfiles, prose, generated code and assets, and counts code lines only — so it is smaller, and deliberately. Tests and config are counted but bucketed apart, so the source net answers "how much product code did this branch add". The net net leaves out the modules the branch created, so it answers how much the existing ones grew.</sub>',
+        `<sub>The total above is the whole diff, as GitHub counts it. The breakdown below it excludes lockfiles, prose, generated code and assets, and counts code lines only — so it is smaller, and deliberately. Tests and config are counted but bucketed apart, so the source net answers "how much product code did this branch add". The net net leaves out the ${netnetUnit} the branch created, so it answers how much the existing ones grew.</sub>`,
       ]
     : [
         `vs ${base} (${range})`,
