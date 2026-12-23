@@ -101,6 +101,7 @@ export interface SnapshotFrameResult {
   label: string;
   gate: DomGateEntry;
   xrayCount: number;
+  errorDetails?: string[];
 }
 
 export interface SnapshotResult {
@@ -1280,6 +1281,24 @@ function buildInPageCaptureScript(params: {
   })()`;
 }
 
+/**
+ * Ignore benign `/favicon.ico` 404 network log entries that browsers emit on
+ * minimal Vite/dev pages without an explicit `<link rel="icon">`.
+ */
+export function isBenignFaviconLogError(entry: {
+  level?: string;
+  source?: string;
+  url?: string;
+  text?: string;
+}): boolean {
+  if (entry.level !== "error") return false;
+  const url = entry.url ?? "";
+  if (entry.source === "network" && /\/favicon\.ico(?:\?|$)/i.test(url)) {
+    return true;
+  }
+  return false;
+}
+
 async function captureSingleViewport(
   cdp: CdpClient,
   params: {
@@ -1289,7 +1308,11 @@ async function captureSingleViewport(
     settleMs: number;
     xray: XRaySelectorRule[];
   },
-): Promise<{ payload: PageCapturePayload; pageErrors: number }> {
+): Promise<{
+  payload: PageCapturePayload;
+  pageErrors: number;
+  errorDetails: string[];
+}> {
   const { targetId } = (await cdp.send("Target.createTarget", {
     url: "about:blank",
   })) as { targetId: string };
@@ -1315,6 +1338,7 @@ async function captureSingleViewport(
     );
 
     let pageErrors = 0;
+    const errorDetails: string[] = [];
     let resolveLoad: (() => void) | null = null;
     const loadPromise = new Promise<void>((resolve) => {
       resolveLoad = resolve;
@@ -1324,10 +1348,21 @@ async function captureSingleViewport(
       if (msg.sessionId !== sessionId) return;
       if (msg.method === "Runtime.exceptionThrown") {
         pageErrors += 1;
+        const details = msg.params?.exceptionDetails as
+          { text?: string; exception?: { description?: string } } | undefined;
+        const text =
+          details?.exception?.description ??
+          details?.text ??
+          "Uncaught exception";
+        errorDetails.push(text);
       } else if (msg.method === "Log.entryAdded") {
-        const entry = msg.params?.entry as { level?: string } | undefined;
-        if (entry?.level === "error") {
+        const entry = msg.params?.entry as
+          | { level?: string; source?: string; url?: string; text?: string }
+          | undefined;
+        if (entry?.level === "error" && !isBenignFaviconLogError(entry)) {
           pageErrors += 1;
+          const loc = entry.url ? ` (${entry.url})` : "";
+          errorDetails.push(`${entry.text ?? "Browser log error"}${loc}`);
         }
       } else if (msg.method === "Page.loadEventFired") {
         resolveLoad?.();
@@ -1401,7 +1436,7 @@ async function captureSingleViewport(
         );
       }
 
-      return { payload: evalRes.result.value, pageErrors };
+      return { payload: evalRes.result.value, pageErrors, errorDetails };
     } finally {
       off();
     }
@@ -1514,13 +1549,14 @@ export async function captureLiveSnapshot(
         }
 
         for (const { key, vp } of viewportsToRun) {
-          const { payload, pageErrors } = await captureSingleViewport(cdp, {
-            url: screen.url,
-            viewport: vp,
-            waitSelector: screen.waitSelector ?? spec.waitSelector,
-            settleMs: screen.settleMs ?? spec.settleMs ?? DEFAULT_SETTLE_MS,
-            xray: screen.xray ?? [],
-          });
+          const { payload, pageErrors, errorDetails } =
+            await captureSingleViewport(cdp, {
+              url: screen.url,
+              viewport: vp,
+              waitSelector: screen.waitSelector ?? spec.waitSelector,
+              settleMs: screen.settleMs ?? spec.settleMs ?? DEFAULT_SETTLE_MS,
+              xray: screen.xray ?? [],
+            });
 
           const gate: DomGateEntry = {
             view: slug,
@@ -1598,6 +1634,7 @@ export async function captureLiveSnapshot(
               label: `${screenLabel} — ${vpLabel}`,
               gate,
               xrayCount: payload.xrayCount,
+              ...(errorDetails.length > 0 ? { errorDetails } : {}),
             },
             html: finalHtml,
           });
@@ -1793,8 +1830,17 @@ export async function runSnapshotCli(argv: string[]): Promise<number> {
   });
 
   if (!result.gatePassed && !parsed.noGate) {
+    const details = result.frames.flatMap((f) =>
+      (f.errorDetails ?? []).map(
+        (msg) => `${f.screen} [${f.width}x${f.height}]: ${msg}`,
+      ),
+    );
+    const detailBlock =
+      details.length > 0
+        ? `\nPage error details:\n- ${details.join("\n- ")}\n`
+        : "";
     process.stderr.write(
-      `DOM gate failed:\n- ${result.gateFailures.join("\n- ")}\n`,
+      `DOM gate failed:\n- ${result.gateFailures.join("\n- ")}\n${detailBlock}`,
     );
     return 1;
   }
