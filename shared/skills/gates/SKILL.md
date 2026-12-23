@@ -49,7 +49,7 @@ So re-run the typecheck — or the whole gate — on the tip after every rebase,
 
 ## Pre-merge
 
-Before declaring a branch ready: an exhaustive review of `git diff <base>...HEAD` against the repo's own conventions, its fixes applied, a real end-to-end `.scratch/` proof for behavioral changes (deleted before commit), then the gate — the heaviest the repo defines — on the tree that will be merged. `/review-merge` is that sequence.
+Before declaring a branch ready: an exhaustive review of `git diff <base>...HEAD` against the repo's own conventions, its fixes applied, an offered end-to-end `.scratch/` proof for unverified behavioral changes (deleted before commit; never run unprompted), then the gate — the heaviest the repo defines — on the tree that will be merged. `/review-merge` is that sequence.
 
 ## Merge the way the repo merges
 
@@ -63,9 +63,9 @@ A changesets "Version Packages" PR merges the same way, provided `.changeset/con
 
 Mark it ready — `gh pr ready` — when the branch is one you would merge. That is the same explicit go the commit and the push need, not a step to fold into the opening. Nothing in CI reads the flag, so this is etiquette rather than economy: the reader is what a draft protects.
 
-Before `gh pr ready`, satisfy both evidence bars on `git diff <base>...HEAD`:
+Before `gh pr ready` (or declaring a branch ready to merge without a PR), check both evidence bars on `git diff <base>...HEAD`:
 
-- **Behavioral changes**: run a real end-to-end proof in `.scratch/` against the running artifact (see `test-conventions`), summarize the verified flows and results under `## Evidence`, and confirm `.scratch/` is deleted before commit/merge (or note `no-runtime-change` for pure docs/config diffs).
+- **Behavioral changes**: if not already verified end-to-end, offer to run a throwaway `.scratch/` proof against the running artifact (see `test-conventions`, via `question` when available — never unprompted). When run, summarize the verified flows and results under `## Evidence` and delete `.scratch/` before commit/merge; when skipped, leave any unverified-E2E notice intact (pure docs/config diffs need no E2E check).
 - **Visible UI changes**: run `pr-evidence` to attach X-Ray Mobile + Desktop captures under `## Evidence` (or note `no-visual-change` when UI files changed only in non-visual logic).
 
 ## Commits are the developer's call

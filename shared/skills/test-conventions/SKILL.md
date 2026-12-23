@@ -14,10 +14,10 @@ If the repo defines its own test policy (in `AGENTS.md`, `CLAUDE.md`, or a repo 
 
 Do not commit routine unit, functional, or UI tests by default. Committed tests carry permanent maintenance cost and often lock in implementation details before a shape settles.
 
-Instead, the default bar for a feature or PR is an **ephemeral end-to-end proof in `.scratch/`**:
+Instead, **offer an ephemeral end-to-end proof in `.scratch/`** before declaring a behavioral change ready for review or merge (e.g. before `gh pr ready` — never before intermediate commits or draft PRs, and never unprompted behind the owner's back; use the harness's structured question tool such as `question` when available, else ask briefly in text):
 
-1. **Drive the real artifact** — boot the actual app, daemon, CLI, or API (not mocks) and exercise every user flow changed by the PR, including edge and error paths.
-2. **Record the proof in the PR** — summarize the verified scenarios and observed results under `## Evidence` in the PR body.
+1. **Drive the real artifact** — boot the actual app, daemon, CLI, or API (not mocks) and exercise the user flows changed by the branch, including edge and error paths.
+2. **Record the proof** — summarize the verified scenarios and observed results under `## Evidence` in the PR body (or in the closing summary when not using PRs).
 3. **Delete `.scratch/` before commit** — throwaway scripts never land in git.
 
 Reserve permanent committed tests for:
