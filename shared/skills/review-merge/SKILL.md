@@ -94,7 +94,7 @@ One sub-agent on the same diff for what the review axes do not target:
 
 - Invariant tests or stories where genuinely warranted (`test-conventions`), proposed without forcing unsolicited unit tests.
 - Documentation and comments the change makes stale or leaves missing, the README first.
-- PR `## Evidence` completeness (`gates`): for behavioral changes, a summarized `.scratch/` end-to-end proof (with `.scratch/` deleted) or `no-runtime-change`; for visible UI changes, X-Ray captures (`pr-evidence`) or `no-visual-change`.
+- PR `## Evidence` completeness (`gates`): for unverified behavioral changes, flag that a throwaway `.scratch/` end-to-end proof should be offered to the owner before marking ready (or confirm `.scratch/` was deleted if already run); for visible UI changes, X-Ray captures (`pr-evidence`) or `no-visual-change`.
 
 ### E. Simplification: the built-in `simplify`
 
