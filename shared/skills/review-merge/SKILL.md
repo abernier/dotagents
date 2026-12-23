@@ -91,11 +91,10 @@ Never an inventory, no follow-up ticket.
 ### D. Merge polish
 
 One sub-agent on the same diff for what the review axes do not target:
-well-judged tests or stories for introduced features not yet covered, proposed
-without forcing them; documentation and comments the change makes stale or
-leaves missing, the README first; and, when the diff changes visible UI, whether
-the PR body includes X-Ray visual evidence (`pr-evidence`) or an explicit
-`no-visual-change` note.
+
+- Invariant tests or stories where genuinely warranted (`test-conventions`), proposed without forcing unsolicited unit tests.
+- Documentation and comments the change makes stale or leaves missing, the README first.
+- PR `## Evidence` completeness (`gates`): for behavioral changes, a summarized `.scratch/` end-to-end proof (with `.scratch/` deleted) or `no-runtime-change`; for visible UI changes, X-Ray captures (`pr-evidence`) or `no-visual-change`.
 
 ### E. Simplification: the built-in `simplify`
 

@@ -1,6 +1,6 @@
 ---
 name: test-conventions
-description: Decide what to test and at which level — behaviour over implementation, the cheapest level that proves it, data attributes over visible text, a failing test before a fix. Use when writing a test, starting a bugfix, or weighing an e2e or perf spec against a cheaper one.
+description: Decide what to prove and what to commit — ephemeral end-to-end proofs in .scratch/ over unsolicited tests, behaviour over implementation, the cheapest level that proves it, data attributes over visible text, a failing check before a fix. Use when proving a PR, writing a test, starting a bugfix, or weighing an e2e or perf spec against a cheaper one.
 disable-model-invocation: true
 ---
 
@@ -9,6 +9,24 @@ disable-model-invocation: true
 ## Repo policy comes first
 
 If the repo defines its own test policy (in `AGENTS.md`, `CLAUDE.md`, or a repo test doc), follow it first — including over the bugfix reproduction step below.
+
+## End-to-end proofs in `.scratch/` over unsolicited tests
+
+Do not commit routine unit, functional, or UI tests by default. Committed tests carry permanent maintenance cost and often lock in implementation details before a shape settles.
+
+Instead, the default bar for a feature or PR is an **ephemeral end-to-end proof in `.scratch/`**:
+
+1. **Drive the real artifact** — boot the actual app, daemon, CLI, or API (not mocks) and exercise every user flow changed by the PR, including edge and error paths.
+2. **Record the proof in the PR** — summarize the verified scenarios and observed results under `## Evidence` in the PR body.
+3. **Delete `.scratch/` before commit** — throwaway scripts never land in git.
+
+Reserve permanent committed tests for:
+
+- **Security and core invariants** (access boundaries, data integrity, crash or loss prevention).
+- **Pure, subtle algorithms** (parsers, state machines, diff or math logic where edge cases regress silently).
+- **Explicit owner requests** (or a repo policy that requires them).
+
+When a permanent test is warranted, the rules below apply.
 
 ## Assert observable behaviour
 
