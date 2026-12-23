@@ -770,8 +770,11 @@ EOF
   has "MainActivity.kt" "$dir_out" "rollup dir: lists kotlin source files"
   has "PushCryptoTest.kt" "$dir_out" "rollup dir: buckets kotlin tests under tests"
   has "build.gradle" "$dir_out" "rollup dir: buckets gradle under config"
-  # 10 + 5 lines added in existing android dir (net net = +15); 6 lines in brand-new ios dir (excluded from net net)
-  has "+21        +15" "$dir_out" "rollup dir: net net excludes newly created directory"
+  # 10 lines added in existing MainActivity.kt (net net = +10); 5 lines in brand-new LibWebRtc.kt (same existing dir) and 6 lines in brand-new ios dir are both excluded from net net
+  has "+21        +10" "$dir_out" "rollup dir: net net excludes newly created files even in existing dirs"
+  dir_md="$(cd "$dir_repo" && bash "$script" --md main~1)"
+  has "(+10 net net, new files left out)" "$dir_md" "rollup dir md: headline says new files left out"
+  has "leaves out the files the branch created" "$dir_md" "rollup dir md: footer says files"
 
   # init scan reports repo root, parent branchstat.json candidate, rollup hint, suspects, and dead local globs
   init_out="$(cd "$dir_repo" && bash "$script" init)"
