@@ -5,6 +5,8 @@
  * validate DOM verification gate reports.
  *
  * Subcommands:
+ *   xray-artboard snapshot --spec <file|-> --out-dir <dir> [--chrome <path>] [--no-gate]
+ *   xray-artboard snapshot --url <url> --out-dir <dir> [--name <slug>] [--label <title>] [--mobile WxH] [--desktop WxH] [--wait-selector <css>] [--settle-ms <n>] [--chrome <path>] [--no-gate]
  *   xray-artboard render --spec <file|-> [--out-dir <dir>] [--no-check-assets]
  *   xray-artboard check-gate <report.json|->
  *   xray-artboard --help
@@ -580,6 +582,8 @@ function normalizeSpecs(raw: unknown): ArtboardSpec[] {
 function usage(): string {
   return [
     "Usage:",
+    "  xray-artboard snapshot --spec <file|-> --out-dir <dir> [--chrome <path>] [--no-gate]",
+    "  xray-artboard snapshot --url <http://127.0.0.1:...> --out-dir <dir> [--name <slug>] [--label <title>] [--mobile WxH] [--desktop WxH] [--wait-selector <css>] [--settle-ms <n>] [--chrome <path>] [--no-gate]",
     "  xray-artboard render --spec <file|-> [--out-dir <dir>] [--no-check-assets]",
     "  xray-artboard check-gate <report.json|->",
   ].join("\n");
@@ -668,17 +672,27 @@ export function runCli(argv: string[]): number {
   return 2;
 }
 
+export async function runCliAsync(argv: string[]): Promise<number> {
+  if (argv[0] === "snapshot") {
+    const { runSnapshotCli } = await import("./live-snapshot.mts");
+    return runSnapshotCli(argv.slice(1));
+  }
+  return runCli(argv);
+}
+
 if (
   process.argv[1] &&
   fs.realpathSync(process.argv[1]) ===
     fs.realpathSync(fileURLToPath(import.meta.url))
 ) {
-  try {
-    process.exitCode = runCli(process.argv.slice(2));
-  } catch (err) {
-    process.stderr.write(
-      `xray-artboard: ${err instanceof Error ? err.message : String(err)}\n`,
-    );
-    process.exitCode = 1;
-  }
+  runCliAsync(process.argv.slice(2))
+    .then((code) => {
+      process.exitCode = code;
+    })
+    .catch((err) => {
+      process.stderr.write(
+        `xray-artboard: ${err instanceof Error ? err.message : String(err)}\n`,
+      );
+      process.exitCode = 1;
+    });
 }
