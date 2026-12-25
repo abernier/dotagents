@@ -495,7 +495,17 @@ first tile of the next are the two sides of a cut. Then inspect **at least two
 full-resolution frames extracted directly from `<output>.mp4`** (tiny contact
 sheet tiles hide milky blacks, glare bands, and soft text) both visually and
 quantitatively (black floor `p1 <= 20`, dark-UI screen median `Y <= 48`, bright
-studio walls sculpted in `Y ~ 145–195` with `<= 2%` above `230/255`). Reject
+studio walls sculpted in `Y ~ 145–195` with `<= 2%` above `230/255`). If your
+file-read tool offloads image responses to disk instead of displaying pixels
+inline (for example on external or ACP model runners), **never** approve visual
+QA on `ffprobe` or luminance metrics alone — always delegate visual inspection
+of pre-render test stills, raw capture headers, `sheet.jpg`, and full-resolution
+MP4 frames to a native-vision subagent before rendering or delivering. When
+compositing hybrid mobile WebView captures with OS chrome, never inject fake
+`position: fixed; top: 0` status-bar overlays into the captured DOM (portaled
+sheets and drawers can silently sit underneath them and lose their headers);
+capture the WebView at its inner OS viewport height and `vstack` authentic OS
+bars outside the browser. Reject
 visibly fake or hand-drawn OS chrome (cartoonish Dock/taskbar icons, invented
 system widgets, or mock desktop apps on a host OS where real capture is
 available; authentic cross-OS reference assets pass), and confirm via `ffprobe`
