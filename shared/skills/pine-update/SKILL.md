@@ -20,20 +20,30 @@ once, and updates remote Macs (over SSH) and Android phones (over `adb-tailnet`)
    Pass `--version <tag>` to compare against a specific release, or `--only <a,b>`
    to target specific devices by Tailscale short name.
 
-2. **Update remote devices:**
+2. **Update Mac hosts first, Android clients second:**
    ```sh
    pine-update [vX.Y.Z] [--only <a,b>] [--force] [--dry-run]
    ```
-   `pine-update` skips the local Mac by default so running inside an active Pine
-   session never kills the running daemon or app mid-turn.
+   - `pine-update` skips the local Mac by default so running inside an active Pine
+     session never kills the running daemon or app mid-turn.
+   - **Hosts-first guard**: `pine-update` refuses to update Android devices while
+     any reachable Mac host with Pine installed is still older than the target
+     release (including the skipped local Mac, or a remote Mac whose update
+     failed). Newer mobile clients can fail against older Mac hosts when
+     protocol/SSH commands change.
+   - Pass `--allow-older-hosts` only when the user explicitly asks to update an
+     Android phone ahead of an older Mac host.
 
 3. **Local Mac update (never run `--include-self` from inside Pine):**
    - If the local Mac is outdated and you are running inside Pine, do **not** pass
-     `--include-self`. Tell the user to use Pine's in-app updater or give them a
-     command block to run in their own terminal:
+     `--include-self`. Update remote Macs first, then tell the user to update
+     the local Mac via Pine's in-app updater or run in their own terminal:
      ```bash
-     pine-update --include-self --only <local-host>
+     pine-update --include-self
      ```
+     (which updates the local Mac first, then any remaining remote Macs and
+     Android devices in one pass; or `--include-self --only <local-host>` for
+     the local Mac alone).
    - If the macOS Dock keeps showing an old icon after an update, suggest purging
      the Dock icon cache in their terminal (`rm -rf /var/folders/*/*/*/com.apple.dock.iconcache && killall Dock`).
 

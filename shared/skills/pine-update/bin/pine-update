@@ -3,7 +3,8 @@
 //
 // Usage:
 //   pine-update [tag] [--only <a,b>] [--include-self] [--force]
-//                     [--reinstall-android] [--dry-run] [--repo <owner/repo>]
+//                     [--reinstall-android] [--allow-older-hosts]
+//                     [--dry-run] [--repo <owner/repo>]
 //   pine-update status [--version <tag>] [--only <a,b>] [--repo <owner/repo>]
 //
 // Discovers macOS and Android devices dynamically from `tailscale status --json`,
@@ -19,7 +20,9 @@ import path from "node:path";
 const DEFAULT_REPO = process.env.PINE_UPDATE_REPO || "pmndre/pine";
 const ANDROID_PACKAGE = "dev.pmndre.pine";
 const MAC_APP_PATH = "/Applications/Pine.app";
-const MAC_PLIST_PATH = `${MAC_APP_PATH}/Contents/Info.plist`;
+const REMOTE_MAC_PLIST_PATH = `${MAC_APP_PATH}/Contents/Info.plist`;
+const LOCAL_MAC_APP_PATH = process.env.PINE_UPDATE_MAC_APP || MAC_APP_PATH;
+const LOCAL_MAC_PLIST_PATH = `${LOCAL_MAC_APP_PATH}/Contents/Info.plist`;
 const CACHE_ROOT = path.join(
   process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"),
   "pine-update",
@@ -29,7 +32,8 @@ function usage(exitCode = 0) {
   const out = exitCode === 0 ? process.stdout : process.stderr;
   out.write(`Usage:
   pine-update [tag] [--only <a,b>] [--include-self] [--force]
-                    [--reinstall-android] [--dry-run] [--repo <owner/repo>]
+                    [--reinstall-android] [--allow-older-hosts]
+                    [--dry-run] [--repo <owner/repo>]
   pine-update status [--version <tag>] [--only <a,b>] [--repo <owner/repo>]
 
 Options:
@@ -39,6 +43,7 @@ Options:
   --include-self        Also update the local Mac (skipped by default)
   --force               Reinstall even if already on target version
   --reinstall-android   Uninstall Android app first on signature mismatch (wipes data)
+  --allow-older-hosts   Update Android clients even if a Mac host is older than target
   --dry-run             Show planned actions without modifying any device
   --repo <owner/repo>   GitHub repo (default: ${DEFAULT_REPO})
   -h, --help            Show this help
@@ -99,6 +104,7 @@ function parseArgs(argv) {
     includeSelf: false,
     force: false,
     reinstallAndroid: false,
+    allowOlderHosts: false,
     dryRun: false,
     repo: DEFAULT_REPO,
   };
@@ -121,6 +127,7 @@ function parseArgs(argv) {
     } else if (a === "--include-self") opts.includeSelf = true;
     else if (a === "--force") opts.force = true;
     else if (a === "--reinstall-android") opts.reinstallAndroid = true;
+    else if (a === "--allow-older-hosts") opts.allowOlderHosts = true;
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--repo") {
       opts.repo = argv[++i] || die("--repo requires owner/repo", 2);
@@ -154,6 +161,52 @@ function normalizeTag(raw) {
   const tag = cleaned.startsWith("v") ? cleaned : `v${cleaned}`;
   const version = tag.slice(1);
   return { tag, version };
+}
+
+function parseSemver(raw) {
+  if (!raw) return null;
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/.exec(
+    raw.trim(),
+  );
+  if (!m) return null;
+  return {
+    major: Number(m[1]),
+    minor: Number(m[2]),
+    patch: Number(m[3]),
+    pre: m[4] ? m[4].split(".") : [],
+  };
+}
+
+function compareVersions(a, b) {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) return null;
+  for (const k of ["major", "minor", "patch"]) {
+    if (pa[k] !== pb[k]) return pa[k] < pb[k] ? -1 : 1;
+  }
+  if (pa.pre.length === 0 && pb.pre.length === 0) return 0;
+  if (pa.pre.length === 0) return 1;
+  if (pb.pre.length === 0) return -1;
+  const len = Math.max(pa.pre.length, pb.pre.length);
+  for (let i = 0; i < len; i++) {
+    const ia = pa.pre[i];
+    const ib = pb.pre[i];
+    if (ia === undefined) return -1;
+    if (ib === undefined) return 1;
+    if (ia === ib) continue;
+    const na = /^\d+$/.test(ia);
+    const nb = /^\d+$/.test(ib);
+    if (na && nb) return Number(ia) < Number(ib) ? -1 : 1;
+    if (na !== nb) return na ? -1 : 1;
+    return ia < ib ? -1 : 1;
+  }
+  return 0;
+}
+
+function isOlderThan(installed, target) {
+  if (!installed) return false;
+  const cmp = compareVersions(installed, target);
+  return cmp !== null ? cmp < 0 : installed !== target;
 }
 
 function resolveRelease(repo, requestedVersion) {
@@ -207,7 +260,7 @@ function discoverFleet(onlyFilter) {
     return a.name.localeCompare(b.name);
   });
 
-  if (!onlyFilter) return devices;
+  if (!onlyFilter) return { all: devices, selected: devices };
   const filtered = devices.filter(
     (d) =>
       onlyFilter.has(d.name.toLowerCase()) ||
@@ -218,7 +271,7 @@ function discoverFleet(onlyFilter) {
     const known = devices.map((d) => d.name).join(", ");
     die(`--only matched no devices (available: ${known || "none"})`);
   }
-  return filtered;
+  return { all: devices, selected: filtered };
 }
 
 function mapMacArch(unameM) {
@@ -230,13 +283,13 @@ function mapMacArch(unameM) {
 
 function getLocalMacInfo() {
   const arch = mapMacArch(os.arch() === "arm64" ? "arm64" : os.arch());
-  if (!fs.existsSync(MAC_PLIST_PATH)) {
+  if (!fs.existsSync(LOCAL_MAC_PLIST_PATH)) {
     return { installed: null, arch, reachable: true, detail: "not installed" };
   }
   const r = run("/usr/libexec/PlistBuddy", [
     "-c",
     "Print :CFBundleShortVersionString",
-    MAC_PLIST_PATH,
+    LOCAL_MAC_PLIST_PATH,
   ]);
   return {
     installed: r.ok ? r.stdout : null,
@@ -250,7 +303,7 @@ function getRemoteMacInfo(dev) {
   if (!dev.online) {
     return { installed: null, arch: null, reachable: false, detail: "offline" };
   }
-  const cmd = `uname -m; if [ -f '${MAC_PLIST_PATH}' ]; then /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' '${MAC_PLIST_PATH}'; else echo '__NONE__'; fi`;
+  const cmd = `uname -m; if [ -f '${REMOTE_MAC_PLIST_PATH}' ]; then /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' '${REMOTE_MAC_PLIST_PATH}'; else echo '__NONE__'; fi`;
   const r = run(
     "ssh",
     [
@@ -601,15 +654,20 @@ function printTable(rows) {
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const release = resolveRelease(opts.repo, opts.version);
-  const fleet = discoverFleet(opts.only);
+  const { all: allDevices, selected: fleet } = discoverFleet(opts.only);
   const existingAdb = parseAdbDevices();
 
-  for (const dev of fleet) {
+  const probe = (dev) => {
+    if (dev.info) return;
     if (dev.os === "macos") {
       dev.info = dev.isSelf ? getLocalMacInfo() : getRemoteMacInfo(dev);
     } else {
       dev.info = getAndroidInfo(dev, existingAdb);
     }
+  };
+
+  for (const dev of fleet) {
+    probe(dev);
   }
 
   if (opts.command === "status") {
@@ -635,7 +693,20 @@ function main() {
   }
 
   // Command: update
+  // Hosts-first guard: never push a newer Android client ahead of an older Mac Pine host
+  // (e.g. local Mac skipped without --include-self, or a remote Mac that failed to update).
+  const needHostGuard =
+    !opts.allowOlderHosts && fleet.some((d) => d.os === "android");
+  const macHosts = needHostGuard
+    ? allDevices.filter((d) => d.os === "macos")
+    : [];
+  for (const m of macHosts) probe(m);
+  const macEffectiveVersion = new Map(
+    macHosts.map((m) => [m.name, m.info.reachable ? m.info.installed : null]),
+  );
+
   let hadFailure = false;
+  let blockedByOlderHosts = null;
   const results = [];
 
   for (const d of fleet) {
@@ -676,7 +747,32 @@ function main() {
       continue;
     }
 
+    if (d.os === "android" && needHostGuard) {
+      const olderMacs = macHosts.filter((m) =>
+        isOlderThan(macEffectiveVersion.get(m.name), release.version),
+      );
+      if (olderMacs.length > 0) {
+        if (!opts.dryRun) hadFailure = true;
+        blockedByOlderHosts = olderMacs;
+        const summary = olderMacs
+          .map((m) => `${m.name} (${macEffectiveVersion.get(m.name)})`)
+          .join(", ");
+        results.push([
+          d.name,
+          osLabel,
+          addr,
+          d.info.installed || "-",
+          release.version,
+          `blocked (update Mac host(s) first: ${summary})`,
+        ]);
+        continue;
+      }
+    }
+
     if (opts.dryRun) {
+      if (d.os === "macos" && macEffectiveVersion.has(d.name)) {
+        macEffectiveVersion.set(d.name, release.version);
+      }
       results.push([
         d.name,
         osLabel,
@@ -700,6 +796,12 @@ function main() {
           ? updateLocalMac(d, zipPath, release.version)
           : updateRemoteMac(d, zipPath, release.version);
       }
+      if (macEffectiveVersion.has(d.name)) {
+        macEffectiveVersion.set(
+          d.name,
+          outcome.ok ? outcome.installed : d.info.installed,
+        );
+      }
     } else {
       const assetName = `Pine-${release.version}.apk`;
       const apkPath = ensureAsset(opts.repo, release.tag, assetName, release.assets);
@@ -719,6 +821,15 @@ function main() {
   }
 
   printTable(results);
+  if (blockedByOlderHosts) {
+    const hasLocal = blockedByOlderHosts.some((m) => m.isSelf);
+    const action = hasLocal
+      ? "Update the local Mac first (in-app updater or `pine-update --include-self` from your terminal), then re-run"
+      : "Update the outdated Mac host(s) first, then re-run";
+    process.stderr.write(
+      `pine-update: Android updates held back because Mac host(s) are still older than ${release.version}. ${action}, or pass --allow-older-hosts to override.\n`,
+    );
+  }
   if (hadFailure) process.exit(1);
 }
 
