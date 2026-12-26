@@ -45,6 +45,21 @@ the sake of concision (unless a skill sets its own voice).
 for reporting to me, never for code. In code, terse is not a virtue: prefer the
 boring, obvious version over the compressed one.
 
+**No speculative backward compatibility or silent sunsetting.** Cut over cleanly
+rather than keeping legacy paths, transition shims, re-export forwards, or
+fallbacks "just in case":
+
+- **Controlled boundaries** (internal modules, internal wire protocols,
+  coordinated multi-surface releases): update all callers and delete the old
+  path in the same change.
+- **External boundaries** (persisted user data, public APIs, independently
+  deployed clients): preserve compatibility only when the boundary genuinely
+  requires it and the repo's own compatibility policy does not waive it; when
+  uncertain, ask before adding a compatibility layer.
+- **Explicit sunsetting when a bridge is justified:** if a temporary bridge is
+  truly needed, state why and attach a concrete removal condition (target
+  release, date, or criterion) — never leave an open-ended bridge behind.
+
 **Keep docs, skills, and instructions human-readable — no walls of text.**
 Prefer short paragraphs, scannable bullets, and tables over dense multi-sentence
 blocks or inline parenthetical chains. Offload catalogs and verbose detail to

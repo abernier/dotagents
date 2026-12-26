@@ -20,7 +20,7 @@ On a pre-1.0 project the developer leads, with no real users yet: **do not self-
 
 The stance holds only while traction hasn't materialised. Once real users have shared links or persisted data worth honouring, it flips — **ask the developer before assuming the migration-free path is still open.**
 
-Elsewhere, assume compatibility matters.
+Elsewhere, assume compatibility matters for persisted user data and external contracts — never as an excuse for internal shims or speculative fallbacks.
 
 ## When migrations reactivate
 
