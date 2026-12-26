@@ -1,0 +1,98 @@
+name: Branch size
+
+# Reusable workflow owned by `abernier/dotagents` alongside `shared/skills/branchstat/`:
+#
+#   on:
+#     pull_request_target:
+#       types: [opened, synchronize, reopened, edited]
+#
+#   jobs:
+#     branchstat:
+#       if: github.event.action != 'edited' || github.event.changes.base != null
+#       uses: abernier/dotagents/.github/workflows/branchstat.yml@<sha>
+#       permissions:
+#         contents: read
+#         pull-requests: write
+#
+# Safe under both `pull_request` and `pull_request_target` (including fork PRs):
+# - Checks out only the caller's trusted default branch (for `branchstat.json`), never the PR head.
+# - Checks out `abernier/dotagents` at `github.job_workflow_sha` so the workflow and `branchstat.sh`
+#   stay locked to the exact same commit with no raw.githubusercontent.com downloads.
+# - Fetches each PR's base branch and head purely as git refs and runs `cloc --git --diff` against
+#   git objects.
+# - Queries the live PR base from the GitHub API (avoiding stale `github.base_ref` after retarget),
+#   appends a collapsible cumulative stack diff when a PR is stacked on another open PR, and
+#   refreshes stacked child/descendant PRs when a parent PR changes.
+
+on:
+  workflow_call:
+    inputs:
+      base:
+        description: >-
+          Explicit base branch to diff against (without `origin/`). Leave empty to resolve the
+          PR's live target branch from the GitHub API.
+        type: string
+        default: ""
+      repro:
+        description: The footer's "reproduce locally" command.
+        type: string
+        default: "/branchstat"
+      marker:
+        description: HTML comment marker on line 1 used to identify and update the sticky comment.
+        type: string
+        default: "<!-- branchstat -->"
+      stack:
+        description: >-
+          Include cumulative stack diff vs the stack root and refresh stacked child/descendant PRs
+          when a parent PR changes.
+        type: boolean
+        default: true
+
+jobs:
+  branchstat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out default branch
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          path: repo
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out branchstat scripts
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: abernier/dotagents
+          ref: ${{ github.job_workflow_sha }}
+          sparse-checkout: shared/skills/branchstat
+          path: branchstat
+          persist-credentials: false
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install cloc
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends cloc
+
+      - name: Compute branchstat and post sticky comment
+        working-directory: repo
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          EVENT_ACTION: ${{ github.event.action }}
+          PAYLOAD_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCHSTAT_SCRIPT: ${{ github.workspace }}/branchstat/shared/skills/branchstat/branchstat.sh
+          BRANCHSTAT_BASE_OVERRIDE: ${{ inputs.base }}
+          BRANCHSTAT_REPRO: ${{ inputs.repro }}
+          BRANCHSTAT_MARKER: ${{ inputs.marker }}
+          BRANCHSTAT_STACK: ${{ inputs.stack }}
+        run: node "${{ github.workspace }}/branchstat/shared/skills/branchstat/branchstat.ci.mts"
