@@ -58,6 +58,12 @@ every flag and rule into one entry file.
   use a watcher, schedule, event source, or background job.
 - **Act yourself:** use every resource available — tools, shell, browser/Chrome,
   `computer` use, `ssh`, `adb`/simulators, sub-agents, other agents.
+- **Never stop halfway with a manual checklist:** when preparing a live demo,
+  app state, or verification, do not hand back "open X -> click Y -> paste this
+  prompt" steps. Drive the running app all the way to the ready or live state
+  yourself (local API, CDP, GUI automation) so I only watch; if one step hits a
+  real OS or sandbox boundary, ask for only that step and take over immediately
+  once it runs.
 
 **Preserve the main context window.** Delegate to sub-agents when a task's
 intermediate work would noticeably clutter the conversation or split cleanly
