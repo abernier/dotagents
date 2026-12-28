@@ -35,6 +35,10 @@ reminded. Decide its single canonical home (shared skill if generic across
 projects, project skill or repo code if project-specific), open the PR from a
 clean branch or worktree in the same turn, and report it — or state in one
 line why it stays local-only.
+When you hit an upstream anomaly in a shared skill or harness tool under real
+conditions, propose capitalizing the fix upstream first; once I approve, open
+the PR, merge it automatically once checks pass, and fast-forward the local
+checkout so installed symlinks pick it up immediately.
 
 ## Working with me
 
