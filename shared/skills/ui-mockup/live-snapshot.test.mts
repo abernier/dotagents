@@ -380,6 +380,14 @@ test("generateXrayCss uses orthogonal magenta/indigo palette and hides cleanly u
   assert.match(css, /html:not\(\[data-xray-off\]\) \[data-xray="modified"\]/);
   assert.match(css, /#818cf8/);
   assert.match(css, /content: attr\(data-xray-note\)/);
+  assert.match(
+    css,
+    /html:not\(\[data-xray-off\]\) \[data-xray\]\[data-xray-note\]\[data-xray-static\] \{\n  position: relative;\n\}/,
+  );
+  assert.doesNotMatch(
+    css,
+    /html:not\(\[data-xray-off\]\) \[data-xray\]\[data-xray-note\] \{\n  position: relative;\n\}/,
+  );
 });
 
 test("parseSnapshotCliArgs, normalizeSnapshotSpec, and filename helpers handle single and multi-screen specs", () => {
@@ -503,6 +511,7 @@ test(
     <svg width="16" height="16"><use href="/icons.svg#star"></use></svg>
     <h1 class="title">Agents</h1>
     <button id="import-btn" class="badge">Import agent</button>
+    <div id="fixed-modal" style="position:fixed;top:50%;left:50%">Modal</div>
     <form>
       <input id="q" type="text" value="" />
       <input id="chk" type="checkbox" />
@@ -571,7 +580,10 @@ test(
               url: `${baseUrl}/`,
               waitSelector: 'body[data-ready="1"]',
               settleMs: 50,
-              xray: [{ selector: "#import-btn", kind: "new", note: "import" }],
+              xray: [
+                { selector: "#import-btn", kind: "new", note: "import" },
+                { selector: "#fixed-modal", kind: "new", note: "modal" },
+              ],
             },
           ],
           extraThemes: [
@@ -648,8 +660,11 @@ test(
       assert.doesNotMatch(mobileHtml, /<style\b/i);
       assert.doesNotMatch(mobileHtml, /--surface:/);
       assert.match(mobileHtml, /color-scheme:\s*dark/);
-      assert.match(mobileHtml, /data-xray="new"/);
-      assert.match(mobileHtml, /data-xray-note="import"/);
+      assert.match(mobileHtml, /id="import-btn"[^>]*data-xray="new"/);
+      assert.match(mobileHtml, /id="import-btn"[^>]*data-xray-note="import"/);
+      assert.match(mobileHtml, /id="import-btn"[^>]*data-xray-static=""/);
+      assert.match(mobileHtml, /id="fixed-modal"[^>]*data-xray-note="modal"/);
+      assert.doesNotMatch(mobileHtml, /id="fixed-modal"[^>]*data-xray-static/);
       assert.match(mobileHtml, /id="q"[^>]*value="hello live"/);
       assert.match(mobileHtml, /id="chk"[^>]*checked=""/);
       assert.match(mobileHtml, /<textarea id="bio">Synced bio<\/textarea>/);

@@ -444,7 +444,7 @@ html:not([data-xray-off]) [data-xray="modified"] {
   box-shadow: inset 0 0 0 9999px rgba(129, 140, 248, 0.05) !important;
 }
 
-html:not([data-xray-off]) [data-xray][data-xray-note] {
+html:not([data-xray-off]) [data-xray][data-xray-note][data-xray-static] {
   position: relative;
 }
 
@@ -1197,7 +1197,12 @@ function buildInPageCaptureScript(params: {
       const matched = document.querySelectorAll(rule.selector);
       for (const el of matched) {
         el.setAttribute("data-xray", rule.kind);
-        if (rule.note) el.setAttribute("data-xray-note", rule.note);
+        if (rule.note) {
+          el.setAttribute("data-xray-note", rule.note);
+          if (getComputedStyle(el).position === "static") {
+            el.setAttribute("data-xray-static", "");
+          }
+        }
         xrayCount += 1;
       }
     }
