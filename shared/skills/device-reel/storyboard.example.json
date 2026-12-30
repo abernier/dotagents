@@ -1,0 +1,104 @@
+{
+  "title": "Example: command palette quick switch",
+  "subtitle": "PR #42 · v1.2.0 · pre-production shooting board",
+  "aspect": "16:9",
+  "fps": 60,
+  "direction": "swiss-flat",
+  "look": "slate",
+  "polarity": "dark",
+  "lighting": "darkfield-rim-hero",
+  "camera": "alexa35-master-macro",
+  "panels": [
+    {
+      "id": "P01",
+      "shot": "at-rest",
+      "beat": "Workspace at rest -> open command palette",
+      "duration": 2.4,
+      "shotSize": "MCU",
+      "mode": "3d",
+      "device": "macbook-pro-16",
+      "lens": "100mm macro",
+      "cameraMove": "Static",
+      "action": "Lived-in desktop app at rest; user presses Cmd+K to summon the command palette over the active conversation.",
+      "audio": "SFX: key @ 0:00.8, morph-in @ 0:01.0",
+      "transition": "cut",
+      "notes": "Keep ~10% top-left bezel + studio sliver anchored in frame.",
+      "frame": {
+        "anchor": "top-left",
+        "tilt": -4,
+        "uiFill": 0.85,
+        "elements": [
+          { "kind": "header", "x": 0.02, "y": 0.03, "w": 0.96, "h": 0.07, "label": "window chrome" },
+          { "kind": "sidebar", "x": 0.02, "y": 0.12, "w": 0.22, "h": 0.85, "label": "threads" },
+          { "kind": "list", "x": 0.26, "y": 0.12, "w": 0.72, "h": 0.85, "label": "conversation" },
+          { "kind": "modal", "x": 0.34, "y": 0.22, "w": 0.46, "h": 0.34, "label": "Cmd+K palette", "highlight": true }
+        ],
+        "uiArrows": [
+          { "kind": "tap", "from": [0.56, 0.36], "label": "Cmd+K" }
+        ]
+      }
+    },
+    {
+      "id": "P02",
+      "shot": "filter-jump",
+      "beat": "Type filter -> highlight result -> jump",
+      "duration": 3.0,
+      "shotSize": "CU",
+      "mode": "3d",
+      "device": "macbook-pro-16",
+      "lens": "100mm macro",
+      "cameraMove": "Slow dolly-in",
+      "action": "Types 'deploy' into palette input; matching thread highlights immediately and Enter switches workspace context.",
+      "audio": "SFX: key x3 @ 0:02.9, confirm @ 0:04.4",
+      "transition": "cut",
+      "frame": {
+        "anchor": "top-left",
+        "tilt": -3,
+        "uiFill": 0.88,
+        "elements": [
+          { "kind": "header", "x": 0.02, "y": 0.03, "w": 0.96, "h": 0.07, "label": "window chrome" },
+          { "kind": "sidebar", "x": 0.02, "y": 0.12, "w": 0.22, "h": 0.85, "label": "threads" },
+          { "kind": "modal", "x": 0.3, "y": 0.2, "w": 0.5, "h": 0.42, "label": "query: deploy" },
+          { "kind": "focus", "x": 0.32, "y": 0.35, "w": 0.46, "h": 0.12, "label": "release-pipeline", "highlight": true }
+        ],
+        "uiArrows": [
+          { "kind": "move", "from": [0.42, 0.42], "to": [0.66, 0.42], "label": "select" }
+        ],
+        "cameraArrows": [
+          { "kind": "dolly-in", "label": "DOLLY IN" }
+        ]
+      }
+    },
+    {
+      "id": "P03",
+      "shot": "settled",
+      "beat": "Target thread opens cleanly",
+      "duration": 2.6,
+      "shotSize": "CU",
+      "mode": "3d",
+      "device": "macbook-pro-16",
+      "lens": "100mm macro",
+      "cameraMove": "8 deg arc right",
+      "action": "Palette dismisses; target thread and live diff panel settle cleanly with zero layout jump.",
+      "audio": "SFX: morph-out @ 0:05.5",
+      "transition": "fade 0.3s",
+      "frame": {
+        "anchor": "top-left",
+        "tilt": -2,
+        "uiFill": 0.86,
+        "elements": [
+          { "kind": "header", "x": 0.02, "y": 0.03, "w": 0.96, "h": 0.07, "label": "release-pipeline" },
+          { "kind": "sidebar", "x": 0.02, "y": 0.12, "w": 0.22, "h": 0.85, "label": "active selected" },
+          { "kind": "list", "x": 0.26, "y": 0.12, "w": 0.46, "h": 0.85, "label": "thread" },
+          { "kind": "focus", "x": 0.74, "y": 0.12, "w": 0.24, "h": 0.85, "label": "diff pane", "highlight": true }
+        ],
+        "uiArrows": [
+          { "kind": "move", "from": [0.68, 0.48], "to": [0.84, 0.48], "label": "focus" }
+        ],
+        "cameraArrows": [
+          { "kind": "arc-right", "label": "8° ARC R" }
+        ]
+      }
+    }
+  ]
+}

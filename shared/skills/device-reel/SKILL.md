@@ -31,6 +31,7 @@ own skill or docs, and write there what this film teaches about it.
 | `reel-config`        | shows and changes the settings every film shares               |
 | `reel-looks`         | lists the looks available, fetches one from a web address      |
 | `reel-brief-check`   | prints what the brief still lacks                              |
+| `reel-storyboard`    | validates `storyboard.json` and renders a drawn 3-value shooting board (HTML + optional PNG) |
 | `reel-contact-sheet` | tiles the film, a row per shot: first, middle and last frame   |
 | `reel-render-shot`   | renders one shot until it holds exactly its frames, or fails   |
 | `reel-assemble`      | builds the film from the graded shots, or 2D edit footage (`--stage edit`), in the cut list's order |
@@ -165,10 +166,41 @@ Canonical references grounding this split:
   Layout/Camera vs reusable Lighting Kits): [*Post Magazine* on *Lightyear*](https://postmagazine.com/publications/2022/july-august-2022/disney-pixars-lightyear)
   and [Production Designers Collective](https://productiondesignerscollective.org/how-do-you-define-production-design-for-animation).
 
+## Drawn storyboard (pre-capture shooting board)
+
+Before capturing screen footage or building 3D scenes, `reel-storyboard`
+produces a drawn **pre-production shooting board** (`storyboard.json` ->
+`storyboard.html` / optional `storyboard.png`) so the user can review and
+adjust framing, beats, camera motion, pacing, and audio cheaply before render.
+Brand repositories may supply a visual skin via `--theme-css` and `--brand-mark`,
+while `device-reel` owns the canonical film grammar and generator:
+
+- **Beat-to-Continuity 3-value clarity** (Pixar / Disney Animation — *The Illusion
+  of Life*, Story -> Layout pipeline): panels use 3 tonal values (studio
+  background, neutral hardware bezel, active UI wireframe) plus 1 focal accent.
+- **Two-system arrow grammar** (Mark Simon — *Storyboards: Motion in Art*):
+  solid filled accent arrows for UI/subject interactions (`tap`, `move`,
+  `swipe`, `scroll`, `drag`), distinct from hollow outlined arrows and dashed
+  inner target boxes for camera movement (`dolly-in`, `dolly-out`, `pan`,
+  `tilt`, `arc`, `rack-focus`).
+- **Overhead blocking inset** (Steven D. Katz — *Film Directing Shot by Shot*):
+  compact top-down floor plan on 3D panels showing backdrop, device angle,
+  camera `A -> B` path, and key-light side before Blender opens.
+- **6-field commercial shooting board metadata** (AICP / agency production):
+  stable panel IDs (`P01`, `P02`...) aligned with `cuts.json`, shot size/optics
+  (`ECU`/`CU`/`MCU`/`MS`/`WS`/`2D`), camera move, running timecode + frame
+  count at `fps`, UI action beat, and audio/SFX + out transition.
+
+Bootstrap from an existing brief with `reel-storyboard storyboard.json --init-from brief.json`,
+refine panels (see `storyboard.example.json`), then render with
+`reel-storyboard storyboard.json --out storyboard.html [--png storyboard.png] [--theme-css <brand.css>]`.
+
 ## The film on disk
 
 ```
 <film>/brief.json                the brief
+<film>/storyboard.json           pre-capture drawn shooting board specification
+<film>/storyboard.html           drawn 3-value shooting board (plus optional storyboard.png)
 <film>/cuts.json                 the cut list: {"fps": 60, "shots": [{"name": "wide", "frames": 210}]}
 <film>/shots/<name>/edit/        the screen footage of the shot (edit/<device>/ when it shows several screens)
 <film>/shots/<name>/shot.blend   the saved scene of the shot, running from frame 1
@@ -238,7 +270,7 @@ user choose.
 Done when `reel-brief-check` exits 0 and the user has
 approved the brief as shown to them.
 
-### 2. Storyboard
+### 2. Storyboard (pre-capture drawn shooting board)
 
 Walk the real flow in the real app, from a clean install, and write down
 every action the user performs: installing, signing in through the system
@@ -246,8 +278,20 @@ browser, granting a permission, scanning a code with the phone's camera,
 waiting. Each action becomes a beat of `story`, or an entry of
 `fidelity.elide` the user has approved.
 
+Author `storyboard.json` (or bootstrap it with
+`reel-storyboard storyboard.json --init-from brief.json`) mapping each beat to
+a numbered panel (`P01`, `P02`...) with shot size, framing anchor, schematic UI
+elements, Mark Simon UI/camera arrows, Katz overhead blocking (for 3D shots),
+duration, audio cues, and transitions. Render `storyboard.html` (and
+`storyboard.png` when sharing inline) with `reel-storyboard`.
+
+Share the drawn shooting board as a working document before capture/render
+(non-blocking in autonomous pipelines; conversational working check when
+interactive) so the user can reference panel IDs (`P01`, `P02`...) to tighten
+framing, beats, or camera motion before spending capture or Blender time.
+
 Done when every action of the walk-through maps to a beat or to an approved
-elision, and the brief has been checked again.
+elision, `reel-brief-check` exits 0, and `reel-storyboard --check` exits 0.
 
 ### 3. Capture
 
@@ -320,15 +364,16 @@ Write the capture report: the **real-vs-reproduced table** (one row per
 beat: the beat, real or reproduced, how it was obtained), and the privacy
 list with what was neutralised and how.
 
-Done when `reel-contact-sheet --stage edit --out storyboard.jpg` exits
-0 and the report has a row for every beat.
+Done when `reel-contact-sheet --stage edit --out edit-sheet.jpg` (or
+`storyboard.jpg`) exits 0 and the report has a row for every beat.
 
-### 4. Storyboard gate
+### 4. Capture review gate (edit contact sheet)
 
-Show the user the storyboard sheet, the real-vs-reproduced table and the
-privacy list, and ask for approval. This is the cheap place for corrections
-about the story: a missing step found here costs a capture; found after the
-final render, it costs the render again.
+Show the user the post-capture edit contact sheet, the real-vs-reproduced table
+and the privacy list, and ask for approval. Alongside the pre-capture drawn
+storyboard, this is the cheap place for corrections about the captured footage:
+a missing step found here costs a capture; found after the final render, it
+costs the render again.
 
 Until the gate is passed, render single test frames only.
 
