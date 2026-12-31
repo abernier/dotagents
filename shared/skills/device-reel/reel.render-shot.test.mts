@@ -25,12 +25,22 @@ const STAND_IN_BLENDER = `#!/bin/sh
 while [ "$1" != "--" ]; do shift; done
 shift
 out=$1
-last=\${4#1-}
+range=$4
+case "$range" in
+  *-*)
+    start=\${range%-*}
+    last=\${range#*-}
+    ;;
+  *)
+    start=1
+    last=$range
+    ;;
+esac
 step=\${6:-\${REEL_FRAME_STEP:-1}}
-echo "stand-in engine $REEL_ENGINE samples $REEL_SAMPLES step $REEL_FRAME_STEP args $*"
+echo "stand-in engine $REEL_ENGINE samples $REEL_SAMPLES step $REEL_FRAME_STEP req \${REEL_BLENDER_VERSION:-none} args $*"
 mkdir -p "$out"
 written=0
-frame=1
+frame=$start
 while [ "$frame" -le "$last" ] && [ "$frame" -le "\${STAND_IN_STOPS_AT:-$last}" ]; do
   file=$(printf '%s/%04d.%s' "$out" "$frame" "\${STAND_IN_EXT:-png}")
   if [ ! -s "$file" ]; then
@@ -103,7 +113,7 @@ test("a render that runs through is done in one try: exit 0", () => {
   // Engine, samples and resolution reach the Blender side.
   assert.match(
     readFileSync(join(shot, "render.log"), "utf8"),
-    /engine eevee samples 16 step 1 args .*\/graded 100 16 10 eevee$/m,
+    /engine eevee samples 16 step 1 req none args .*\/graded 100 16 10 eevee$/m,
   );
 });
 
@@ -297,7 +307,7 @@ test("--step renders every nth frame, reports strided total, and resumes cleanly
   ]);
   assert.match(
     readFileSync(join(shot, "render.log"), "utf8"),
-    /engine eevee samples 16 step 2 args .*\/graded 33 16 11 eevee 2$/m,
+    /engine eevee samples 16 step 2 req none args .*\/graded 33 16 11 eevee 2$/m,
   );
   const updates = result.stdout
     .split("\n")
@@ -310,4 +320,79 @@ test("--step renders every nth frame, reports strided total, and resumes cleanly
 test("--step below 1 is a usage error: exit 125", () => {
   const { render } = film();
   assert.equal(render(["--step", "0"]).status, 125);
+});
+
+test("--start and --end render only the requested slice and preserve frames outside it", () => {
+  const { directory, render, frames, shot } = film();
+  // Pre-populate frames 1..3 as if another worker rendered chunk 1.
+  writeFrames(directory, "wide", "graded", 3);
+  const result = render(
+    ["--start", "4", "--end", "7", "--fresh", "--require-blender", "5.2"],
+    { STAND_IN_DIES_AFTER: "2", PINE_BOARD_TASK: "99" },
+  );
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /^wide render try 1 exit .* frames 2\/4$/m);
+  assert.match(result.stdout, /^wide render try 2 exit 0 frames 4\/4$/m);
+  assert.match(result.stdout, /^wide DONE: 4 graded frames \(4\.\.7\)/m);
+  // Frames 1..3 remained untouched while 4..7 were rendered.
+  assert.deepEqual(frames("graded"), [
+    "0001.png",
+    "0002.png",
+    "0003.png",
+    "0004.png",
+    "0005.png",
+    "0006.png",
+    "0007.png",
+  ]);
+  assert.match(
+    readFileSync(join(shot, "render.log"), "utf8"),
+    /engine eevee samples 16 step 1 req 5\.2 args .*\/graded 100 16 4-7 eevee$/m,
+  );
+});
+
+test("--start/--end with --step and without --frames succeeds", () => {
+  const { directory, shot, frames } = film();
+  const renderShot = command("reel-render-shot", directory);
+  const result = renderShot([
+    "--shot",
+    "shots/wide",
+    "--blend",
+    "shot.blend",
+    "--start",
+    "5",
+    "--end",
+    "11",
+    "--step",
+    "2",
+    "--engine",
+    "eevee",
+    "--samples",
+    "16",
+    "--blender",
+    join(directory, "stand-in-blender"),
+  ]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(
+    result.stdout,
+    /^wide DONE: 4 graded frames \(5\.\.11 step 2\)/m,
+  );
+  assert.deepEqual(frames("graded"), [
+    "0005.png",
+    "0007.png",
+    "0009.png",
+    "0011.png",
+  ]);
+  assert.match(
+    readFileSync(join(shot, "render.log"), "utf8"),
+    /args .*\/graded 100 16 5-11 eevee 2$/m,
+  );
+});
+
+test("invalid --start/--end bounds are usage errors: exit 125", () => {
+  const { render } = film();
+  assert.equal(render(["--start", "8", "--end", "4"]).status, 125);
+  assert.equal(
+    render(["--frames", "10", "--start", "1", "--end", "12"]).status,
+    125,
+  );
 });
