@@ -1,6 +1,6 @@
 ---
 name: android-device
-description: Install or update an APK on an Android phone, choose between a real phone and a local emulator for debug verification, and reach the phone with adb. Use when installing a build on a phone; when verifying an Android change on device or emulator; when connecting adb over the network (wireless debugging, Tailscale); or when a phone shows `offline` or `unauthorized` in `adb devices`.
+description: Install or update an APK on an Android phone, choose between a real phone and a local emulator for debug verification, run acoustic voice/STT/TTS self-tests between host and phone, and reach the phone with adb. Use when installing a build on a phone; when verifying an Android change on device or emulator; when self-testing voice, speech recognition or TTS end-to-end with a nearby phone; when connecting adb over the network (wireless debugging, Tailscale); or when a phone shows `offline` or `unauthorized` in `adb devices`.
 ---
 
 # Android device
@@ -97,6 +97,29 @@ connecting is enough.
 
 **`unauthorized`** over USB: the user unlocks the phone and accepts the USB
 debugging prompt, with "Always allow" ticked.
+
+## Acoustic voice self-test (host and phone)
+
+When a physical phone sits next to a host (local or reachable over SSH), you can
+self-test voice, STT and TTS features end-to-end by letting the host and the
+phone speak to each other aloud while inspecting `adb logcat` and driving UI
+controls.
+
+1. **Always announce before any audible test.** Before raising speaker volume or
+   playing test prompts, announce aloud at low/normal volume that an automated
+   audio test is starting (e.g. `say "Automated audio test starting."`) so
+   anyone nearby is not startled.
+2. **Save and restore volumes.** Read the current host output volume
+   (`osascript -e 'output volume of (get volume settings)'`) and phone media
+   volume (`adb -s <serial> shell cmd media_session volume --stream 3 --get`),
+   raise them only as much as needed for both microphones to hear clearly, and
+   restore both values as soon as the test ends.
+3. **Drive and observe.** Open the target app (`adb -s <serial> shell am start`),
+   control WebView UI on debug builds via CDP (`adb -s <serial> forward tcp:9229
+   localabstract:webview_devtools_remote_<pid>`) or `adb shell input tap`, speak
+   prompts from the host (`say -v <voice> -r <rate> ...`), and verify STT
+   partials/finals, language switching, full TTS utterances and mic re-arming in
+   `adb -s <serial> logcat`. Remove the port forward afterwards.
 
 ## Getting an APK there without adb
 
