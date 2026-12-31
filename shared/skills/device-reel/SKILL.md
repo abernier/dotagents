@@ -33,7 +33,8 @@ own skill or docs, and write there what this film teaches about it.
 | `reel-brief-check`   | prints what the brief still lacks                              |
 | `reel-storyboard`    | validates `storyboard.json` and renders a drawn 3-value shooting board (HTML + optional PNG) |
 | `reel-contact-sheet` | tiles the film, a row per shot: first, middle and last frame   |
-| `reel-render-shot`   | renders one shot until it holds exactly its frames, or fails   |
+| `reel-render-shot`   | renders one shot (or `--start`/`--end` frame slice) until it holds exactly its frames, or fails |
+| `reel-bundle`        | packs a shot into a portable archive, renders a frame slice on any worker, and merges verified chunks |
 | `reel-assemble`      | builds the film from the graded shots, or 2D edit footage (`--stage edit`), in the cut list's order |
 
 They live in `bin/`, beside this file, and need Node 22.18 or later and
@@ -500,6 +501,32 @@ automatically (standard OSC `9;4` on TTY terminals, or structured
 `blender -a` loop), and wait on its last line: `<name> DONE`, or
 `<name> FAILED` with the count it reached and the log to read. Stop a render
 by its process id.
+
+**Distributed / render-farm frame slicing (optional):** to split a heavy shot
+across multiple machines (each worker needs only Blender matching `major.minor`
+and Node 22.18+, no project repo or secrets), pack the shot into one portable
+archive (`shot.blend` with packed textures + external movies/sequences copied to
+`//media/`), render non-overlapping `--start`/`--end` ranges on workers, and
+merge the verified chunks back into `shots/<name>/graded/`:
+
+```sh
+# On the host machine:
+reel-bundle pack --blend shots/<name>/shot.blend --out <name>-bundle.tar \
+  --frames <n> --engine cycles --samples <n> --chunk 60
+
+# On each worker (cached by bundle sha256; enforces Blender major.minor match):
+reel-bundle render --bundle <name>-bundle.tar --start 1 --end 60 --out chunk-0001-0060.tar
+reel-bundle render --bundle <name>-bundle.tar --start 61 --end 120 --out chunk-0061-0120.tar
+
+# Back on the host machine (verifies per-frame sha256 and completeness):
+reel-bundle merge --shot shots/<name> --frames <n> chunk-*.tar
+```
+
+`reel.render-frames.py` automatically enables an available Cycles GPU backend
+when headless Preferences have none configured, and enables deterministic
+per-frame animated seeds so chunks rendered across homogeneous GPUs seam cleanly
+(when mixing dissimilar GPU architectures such as Apple Silicon Metal and
+NVIDIA/CPU, assign whole shots per worker rather than splitting mid-shot).
 
 Done when every shot of the cut list has printed `DONE`.
 

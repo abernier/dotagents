@@ -34,37 +34,58 @@ import { main, required, text, UsageError, wholeNumber } from "./reel.cli.mts";
 import { framesIn, STAGE_EXTENSIONS } from "./reel.cuts.mts";
 import { blenderPath } from "./reel.tools.mts";
 
-const HELP = `Usage: reel-render-shot --shot <dir> --blend <file> --frames <n> --engine <eevee|cycles> --samples <n> [options]
+const HELP = `Usage: reel-render-shot --shot <dir> --blend <file> (--frames <n> | --start <n> --end <n>) --engine <eevee|cycles> --samples <n> [options]
 
-Render one shot with a headless Blender, resuming and retrying until it holds
-exactly its frames; a shot with any other number of frames fails and is never
-graded.
+Render one shot (or one frame range of a shot) with a headless Blender,
+resuming and retrying until it holds exactly its frames; a shot that ends
+with any other number of frames fails and is never graded.
 
-  --shot <dir>       the shot's folder, shots/<name> (required)
-  --blend <file>     the saved Blender file of this shot (required)
-  --frames <n>       the shot's length in the cut list; the file runs from frame 1 (required)
-  --engine <engine>  eevee or cycles (required)
-  --samples <n>      render samples per pixel (required)
-  --percent <n>      resolution, in percent of the file's (default: 100)
-  --step <n>         render every nth frame, e.g. 2 for a 30 fps draft of a 60 fps shot (default: 1)
-  --retries <n>      how many times each step may be started (default: 6)
-  --fresh            empty the shot's raw and graded folders first
-  --script <file>    a Blender script to render with, in place of the skill's own; needs --grade
-  --grade <file>     a shell script that grades <raw> into <graded>; needs --script
-  --raw-ext <ext>    the raw frames' extension, with --script (default: exr)
-  --blender <path>   the Blender executable (default: $BLENDER, then PATH's)`;
+  --shot <dir>              the shot's folder, shots/<name> (required)
+  --blend <file>            the saved Blender file of this shot (required)
+  --frames <n>              the shot's length in the cut list (required unless --end is given)
+  --start <n>               first frame to render (default: 1)
+  --end <n>                 last frame to render (default: --frames)
+  --engine <engine>         eevee or cycles (required)
+  --samples <n>             render samples per pixel (required)
+  --percent <n>             resolution, in percent of the file's (default: 100)
+  --step <n>                render every nth frame, e.g. 2 for a 30 fps draft of a 60 fps shot (default: 1)
+  --retries <n>             how many times each step may be started (default: 6)
+  --fresh                   empty the shot's (or slice's) raw and graded frames first
+  --script <file>           a Blender script to render with, in place of the skill's own; needs --grade
+  --grade <file>            a shell script that grades <raw> into <graded>; needs --script
+  --raw-ext <ext>           the raw frames' extension, with --script (default: exr)
+  --require-blender <ver>   abort unless Blender matches this major.minor version (e.g. 5.2)
+  --blender <path>          the Blender executable (default: $BLENDER, then PATH's)`;
 
 /** Keeps a Mac awake for as long as the command it runs. */
 const CAFFEINATE = "/usr/bin/caffeinate";
 
 /**
- * Removes every file directly in a folder.
+ * Extracts the integer frame number from a frame file name such as `0061.png`.
+ *
+ * @param filePath Path to a frame file.
+ */
+function frameNumberOf(filePath: string) {
+  const stem = basename(filePath).replace(/\.[^.]+$/, "");
+  if (!/^\d+$/.test(stem)) return undefined;
+  return Number.parseInt(stem, 10);
+}
+
+/**
+ * Removes every file directly in a folder, or only the files whose frame
+ * number is in `onlyFrames` when rendering a slice.
  *
  * @param directory The folder.
+ * @param onlyFrames Optional set of frame numbers to remove.
  */
-function emptyDirectory(directory: string) {
+function emptyDirectory(directory: string, onlyFrames?: Set<number>) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (!entry.isDirectory()) rmSync(join(directory, entry.name));
+    if (entry.isDirectory()) continue;
+    if (onlyFrames) {
+      const n = frameNumberOf(entry.name);
+      if (n === undefined || !onlyFrames.has(n)) continue;
+    }
+    rmSync(join(directory, entry.name));
   }
 }
 
@@ -228,6 +249,8 @@ await main(
       shot: { type: "string" },
       blend: { type: "string" },
       frames: { type: "string" },
+      start: { type: "string" },
+      end: { type: "string" },
       engine: { type: "string" },
       samples: { type: "string" },
       percent: { type: "string", default: "100" },
@@ -237,17 +260,46 @@ await main(
       script: { type: "string" },
       grade: { type: "string" },
       "raw-ext": { type: "string", default: "exr" },
+      "require-blender": { type: "string" },
       blender: { type: "string" },
     },
   },
   async (values) => {
     const blend = required(values, "blend");
-    const frames = wholeNumber("--frames", required(values, "frames"), 1);
+    const rawFrames = text(values, "frames");
+    const rawStart = text(values, "start");
+    const rawEnd = text(values, "end");
+    if (rawFrames === undefined && rawEnd === undefined) {
+      throw new UsageError("--frames (or --end) is required");
+    }
+    const isSlice = rawStart !== undefined || rawEnd !== undefined;
+    const frames =
+      rawFrames !== undefined
+        ? wholeNumber("--frames", rawFrames, 1)
+        : wholeNumber("--end", rawEnd!, 1);
+    const startFrame =
+      rawStart !== undefined ? wholeNumber("--start", rawStart, 1) : 1;
+    const endFrame =
+      rawEnd !== undefined ? wholeNumber("--end", rawEnd, 1) : frames;
+    if (endFrame < startFrame) {
+      throw new UsageError(
+        `--end (${endFrame}) must be greater than or equal to --start (${startFrame})`,
+      );
+    }
+    if (rawFrames !== undefined && endFrame > frames) {
+      throw new UsageError(
+        `--end (${endFrame}) cannot exceed --frames (${frames})`,
+      );
+    }
     const samples = wholeNumber("--samples", required(values, "samples"), 1);
     const percent = wholeNumber("--percent", required(values, "percent"), 1);
     const frameStep = wholeNumber("--step", required(values, "step"), 1);
     const retries = wholeNumber("--retries", required(values, "retries"), 1);
-    const expectedFrames = Math.ceil(frames / frameStep);
+    const expectedFrameSet = new Set<number>();
+    for (let f = startFrame; f <= endFrame; f += frameStep) {
+      expectedFrameSet.add(f);
+    }
+    const expectedFrames = expectedFrameSet.size;
     const engine = required(values, "engine");
     if (engine !== "eevee" && engine !== "cycles") {
       throw new UsageError(`--engine: expected eevee or cycles, got ${engine}`);
@@ -257,6 +309,7 @@ await main(
     if (Boolean(script) !== Boolean(grade)) {
       throw new UsageError("--script and --grade go together");
     }
+    const requireBlender = text(values, "require-blender");
     for (const file of [blend, script, grade]) {
       if (file && !existsSync(file)) throw new UsageError(`no file at ${file}`);
     }
@@ -274,19 +327,30 @@ await main(
     mkdirSync(raw, { recursive: true });
     mkdirSync(graded, { recursive: true });
     if (values.fresh) {
-      emptyDirectory(raw);
-      emptyDirectory(graded);
+      emptyDirectory(raw, isSlice ? expectedFrameSet : undefined);
+      emptyDirectory(graded, isSlice ? expectedFrameSet : undefined);
     }
 
     const rawExtension = `.${required(values, "raw-ext").replace(/^\./, "").toLowerCase()}`;
-    const countRaw = () => framesIn(raw, [rawExtension]).length;
-    const countGraded = () => framesIn(graded, STAGE_EXTENSIONS.graded).length;
+    const countIn = (directory: string, extensions: string[]) => {
+      const files = framesIn(directory, extensions);
+      if (!isSlice) return files.length;
+      return files.filter((file) => {
+        const n = frameNumberOf(file);
+        return n !== undefined && expectedFrameSet.has(n);
+      }).length;
+    };
+    const countRaw = () => countIn(raw, [rawExtension]);
+    const countGraded = () => countIn(graded, STAGE_EXTENSIONS.graded);
     const step = {
       environment: {
         ...process.env,
         REEL_ENGINE: engine,
         REEL_SAMPLES: String(samples),
         REEL_FRAME_STEP: String(frameStep),
+        REEL_FRAME_START: String(startFrame),
+        REEL_FRAME_END: String(endFrame),
+        ...(requireBlender ? { REEL_BLENDER_VERSION: requireBlender } : {}),
       },
       log: join(shot, "render.log"),
       frames: expectedFrames,
@@ -300,6 +364,7 @@ await main(
     };
     const head = [blender, "-b", resolve(blend), "--python"];
     const settings = [String(percent), String(samples)];
+    const rangeArg = isSlice ? `${startFrame}-${endFrame}` : String(frames);
 
     if (script && grade) {
       const rendered = await untilComplete({
@@ -308,7 +373,7 @@ await main(
         command: [
           ...head,
           resolve(script),
-          ...["--", raw, ...settings, `1-${frames}`],
+          ...["--", raw, ...settings, `${startFrame}-${endFrame}`],
         ],
         count: countRaw,
       });
@@ -330,7 +395,7 @@ await main(
             "--",
             graded,
             ...settings,
-            String(frames),
+            rangeArg,
             engine,
             ...(frameStep > 1 ? [String(frameStep)] : []),
           ],
@@ -340,9 +405,12 @@ await main(
     }
 
     if (countGraded() !== expectedFrames) return fail("graded", countGraded());
-    const stepNote = frameStep > 1 ? ` (1..${frames} step ${frameStep})` : "";
+    const rangeNote =
+      isSlice || frameStep > 1
+        ? ` (${startFrame}..${endFrame}${frameStep > 1 ? ` step ${frameStep}` : ""})`
+        : "";
     console.log(
-      `${name} DONE: ${expectedFrames} graded frames${stepNote} in ${graded}`,
+      `${name} DONE: ${expectedFrames} graded frames${rangeNote} in ${graded}`,
     );
   },
 );
