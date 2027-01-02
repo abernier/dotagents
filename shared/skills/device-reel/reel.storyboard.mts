@@ -46,6 +46,7 @@ shooting board (standalone HTML, plus optional PNG raster).
 
   --out <file>         write HTML shooting board (default: storyboard.html beside input)
   --png <file>         also rasterize the shooting board to PNG via headless Chrome
+  --panels-dir <dir>   write one standalone HTML artboard per panel (P01.html, P02.html, ...)
   --theme-css <file>   overlay a brand/look stylesheet (e.g. @pmndre/brand storyboard.css)
   --brand-mark <file>  inline an SVG brand mark in the sheet header
   --polarity <mode>    override sheet polarity: light or dark
@@ -1207,6 +1208,26 @@ body {
   font: 500 10.5px / 1.3 var(--sb-mono); color: var(--sb-ink-soft);
 }
 .sb-legend { display: flex; flex-wrap: wrap; gap: 14px; }
+body.sb-single {
+  padding: 20px 24px 22px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+body.sb-single .sb-sheet {
+  width: 100%;
+  max-width: none;
+  flex: 1;
+  gap: 14px;
+}
+body.sb-single .sb-header {
+  padding-bottom: 10px;
+  gap: 12px;
+}
+body.sb-single .sb-title { font-size: 16px; }
+body.sb-single .sb-subtitle { font-size: 11.5px; }
+body.sb-single .sb-panel { flex: 1; }
+body.sb-single .sb-footer { margin-top: auto; padding-top: 8px; }
 @media print {
   body { padding: 12mm; }
   .sb-panel { break-inside: avoid; }
@@ -1221,9 +1242,53 @@ export function artboardWidthForStoryboard(sb: NormalizedStoryboard): number {
   return 1744;
 }
 
+/** Default CSS width for a single-panel artboard frame (e.g. P01.html). */
+export function panelFrameWidthForAspect(aspect: Aspect): number {
+  return aspect === "9:16" ? 560 : 760;
+}
+
+/** Returns a safe filename (e.g. `P01.html`) for a single-panel artboard frame. */
+export function panelFrameFilename(panel: NormalizedPanel): string {
+  const safe = panel.id.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+  return `${safe || `P${String(panel.index + 1).padStart(2, "0")}`}.html`;
+}
+
 /** Clamps an artboard dimension to the range supported by canvas/design viewers (200..4096). */
 function clampArtboardDimension(value: number): number {
   return Math.min(4096, Math.max(200, Math.ceil(value)));
+}
+
+function estimateSinglePanelBlockHeight(
+  panel: NormalizedPanel,
+  aspect: Aspect,
+  panelWidth: number,
+): number {
+  const vb = viewBoxForAspect(aspect);
+  const stageHeight = Math.ceil(panelWidth * (vb.h / vb.w));
+  const charsHalf = Math.max(20, Math.floor((panelWidth / 2 - 24) / 6.7));
+  const charsWide = Math.max(44, Math.floor((panelWidth - 24) / 6.7));
+  const beatChars = Math.max(22, Math.floor((panelWidth - 175) / 7.1));
+  const beatLines = Math.max(1, Math.ceil(panel.beat.length / beatChars));
+  const panelHeadH = 22 + beatLines * 17;
+  const framingText = [panel.shotSize, panel.mode.toUpperCase(), panel.device, panel.lens]
+    .filter(Boolean)
+    .join(" · ");
+  const row1Lines = Math.max(
+    1,
+    Math.ceil(framingText.length / charsHalf),
+    Math.ceil(panel.cameraMove.length / charsHalf),
+  );
+  const row2Lines = Math.max(1, Math.ceil(panel.action.length / charsWide));
+  const row3Lines = Math.max(
+    1,
+    Math.ceil(panel.audio.length / charsHalf),
+    Math.ceil(panel.transition.length / charsHalf),
+  );
+  const row4H = panel.notes
+    ? 30 + Math.max(1, Math.ceil(panel.notes.length / charsWide)) * 17
+    : 0;
+  const fieldsH = 30 + row1Lines * 16 + (30 + row2Lines * 17) + (30 + row3Lines * 16) + row4H;
+  return panelHeadH + stageHeight + fieldsH + 28;
 }
 
 /**
@@ -1240,18 +1305,12 @@ export function estimateStoryboardHeight(
   const gap = 18;
   const sheetWidth = Math.min(Math.max(320, width - padX), 1680);
   const panelWidth = Math.max(260, (sheetWidth - gap * (sb.columns - 1)) / sb.columns);
-  const vb = viewBoxForAspect(sb.aspect);
-  const stageHeight = Math.ceil(panelWidth * (vb.h / vb.w));
 
   const pillCount =
     3 + (sb.direction || sb.look ? 1 : 0) + (sb.lighting ? 1 : 0) + (sb.camera ? 1 : 0);
   const headerHeight =
     96 + (sb.subtitle ? Math.ceil(sb.subtitle.length / 72) * 20 : 0) + (pillCount > 4 ? 32 : 0);
   const footerHeight = 56;
-
-  const charsHalf = Math.max(20, Math.floor((panelWidth / 2 - 24) / 6.7));
-  const charsWide = Math.max(44, Math.floor((panelWidth - 24) / 6.7));
-  const beatChars = Math.max(22, Math.floor((panelWidth - 175) / 7.1));
 
   let gridHeight = 0;
   const rows = Math.ceil(sb.panels.length / sb.columns);
@@ -1260,34 +1319,7 @@ export function estimateStoryboardHeight(
     const start = row * sb.columns;
     const end = Math.min(sb.panels.length, start + sb.columns);
     for (let i = start; i < end; i++) {
-      const panel = sb.panels[i];
-      const beatLines = Math.max(1, Math.ceil(panel.beat.length / beatChars));
-      const panelHeadH = 22 + beatLines * 17;
-      const framingText = [
-        panel.shotSize,
-        panel.mode.toUpperCase(),
-        panel.device,
-        panel.lens,
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      const row1Lines = Math.max(
-        1,
-        Math.ceil(framingText.length / charsHalf),
-        Math.ceil(panel.cameraMove.length / charsHalf),
-      );
-      const row2Lines = Math.max(1, Math.ceil(panel.action.length / charsWide));
-      const row3Lines = Math.max(
-        1,
-        Math.ceil(panel.audio.length / charsHalf),
-        Math.ceil(panel.transition.length / charsHalf),
-      );
-      const row4H = panel.notes
-        ? 30 + Math.max(1, Math.ceil(panel.notes.length / charsWide)) * 17
-        : 0;
-      const fieldsH =
-        30 + row1Lines * 16 + (30 + row2Lines * 17) + (30 + row3Lines * 16) + row4H;
-      const panelH = panelHeadH + stageHeight + fieldsH + 28;
+      const panelH = estimateSinglePanelBlockHeight(sb.panels[i], sb.aspect, panelWidth);
       if (panelH > maxPanelH) maxPanelH = panelH;
     }
     gridHeight += maxPanelH;
@@ -1295,6 +1327,19 @@ export function estimateStoryboardHeight(
   }
 
   return Math.max(820, Math.ceil(padY + headerHeight + gap + gridHeight + gap + footerHeight + 32));
+}
+
+/** Estimates the rendered CSS height for a single-panel artboard frame. */
+export function estimatePanelFrameHeight(
+  sb: NormalizedStoryboard,
+  panel: NormalizedPanel,
+  width = panelFrameWidthForAspect(sb.aspect),
+): number {
+  const panelWidth = Math.max(260, width - 48);
+  const panelH = estimateSinglePanelBlockHeight(panel, sb.aspect, panelWidth);
+  const headerH = 74;
+  const footerH = 44;
+  return Math.max(540, Math.ceil(42 + headerH + 14 + panelH + 14 + footerH + 24));
 }
 
 /** Updates the `<meta name="pine-artboard" content="WxH">` dimensions inside rendered HTML. */
@@ -1307,69 +1352,20 @@ export function updateArtboardMeta(html: string, width: number, height: number):
   );
 }
 
-/** Renders a normalized storyboard into a standalone HTML shooting board. */
-export function renderStoryboardHtml(
-  sb: NormalizedStoryboard,
-  options: {
-    themeCssPath?: string;
-    brandMarkPath?: string;
-    artboardWidth?: number;
-    artboardHeight?: number;
-  } = {},
-): string {
-  const artboardWidth = clampArtboardDimension(
-    options.artboardWidth ?? artboardWidthForStoryboard(sb),
+function renderPanelArticleHtml(panel: NormalizedPanel, aspect: Aspect): string {
+  const framingParts = [panel.shotSize, panel.mode.toUpperCase(), panel.device, panel.lens].filter(
+    Boolean,
   );
-  const artboardHeight = clampArtboardDimension(
-    options.artboardHeight ?? estimateStoryboardHeight(sb, artboardWidth),
-  );
-  const themeCss = options.themeCssPath
-    ? inlineCssWithAbsoluteAssets(options.themeCssPath)
+  const tc = `${formatTimecode(panel.startSec)} -> ${formatTimecode(panel.endSec)} · ${panel.frames}f`;
+  const noteField = panel.notes
+    ? `<div class="sb-field is-wide"><div class="sb-field-label">Notes</div><div class="sb-field-val">${escapeHtml(panel.notes)}</div></div>`
     : "";
-
-  const markPath = options.brandMarkPath || sb.brandMark;
-  let markHtml = "";
-  if (markPath && existsSync(markPath)) {
-    const rawSvg = readFileSync(markPath, "utf8").trim();
-    if (rawSvg.startsWith("<svg")) {
-      markHtml = `<div class="sb-mark">${rawSvg}</div>`;
-    }
-  }
-
-  const metaPills: string[] = [
-    `<span class="sb-pill"><strong>${sb.panels.length}</strong> panels</span>`,
-    `<span class="sb-pill"><strong>${sb.totalDuration.toFixed(1)}s</strong> · ${sb.totalFrames}f @ ${sb.fps}fps</span>`,
-    `<span class="sb-pill"><strong>${escapeHtml(sb.aspect)}</strong></span>`,
-  ];
-  if (sb.direction || sb.look) {
-    const da = [sb.direction, sb.look].filter(Boolean).join(" / ");
-    metaPills.push(`<span class="sb-pill">DA <strong>${escapeHtml(da)}</strong></span>`);
-  }
-  if (sb.lighting) {
-    metaPills.push(`<span class="sb-pill">Light <strong>${escapeHtml(sb.lighting)}</strong></span>`);
-  }
-  if (sb.camera) {
-    metaPills.push(`<span class="sb-pill">Camera <strong>${escapeHtml(sb.camera)}</strong></span>`);
-  }
-
-  const panelsHtml = sb.panels
-    .map((panel) => {
-      const framingParts = [
-        panel.shotSize,
-        panel.mode.toUpperCase(),
-        panel.device,
-        panel.lens,
-      ].filter(Boolean);
-      const tc = `${formatTimecode(panel.startSec)} -> ${formatTimecode(panel.endSec)} · ${panel.frames}f`;
-      const noteField = panel.notes
-        ? `<div class="sb-field is-wide"><div class="sb-field-label">Notes</div><div class="sb-field-val">${escapeHtml(panel.notes)}</div></div>`
-        : "";
-      return `<article class="sb-panel" data-panel-id="${escapeHtml(panel.id)}" data-shot="${escapeHtml(panel.shot)}">
+  return `<article class="sb-panel" data-panel-id="${escapeHtml(panel.id)}" data-shot="${escapeHtml(panel.shot)}">
   <header class="sb-panel-head">
     <div><span class="sb-panel-id">${escapeHtml(panel.id)}</span><span class="sb-panel-beat">${escapeHtml(panel.beat)}</span></div>
     <span class="sb-panel-tc">${escapeHtml(tc)}</span>
   </header>
-  <div class="sb-stage">${renderPanelSvg(panel, sb.aspect)}</div>
+  <div class="sb-stage">${renderPanelSvg(panel, aspect)}</div>
   <div class="sb-fields">
     <div class="sb-field">
       <div class="sb-field-label">Framing &amp; Optics</div>
@@ -1394,7 +1390,53 @@ export function renderStoryboardHtml(
     ${noteField}
   </div>
 </article>`;
-    })
+}
+
+function loadBrandMarkHtml(markPath: string | undefined): string {
+  if (!markPath || !existsSync(markPath)) return "";
+  const rawSvg = readFileSync(markPath, "utf8").trim();
+  return rawSvg.startsWith("<svg") ? `<div class="sb-mark">${rawSvg}</div>` : "";
+}
+
+/** Renders a normalized storyboard into a standalone HTML shooting board. */
+export function renderStoryboardHtml(
+  sb: NormalizedStoryboard,
+  options: {
+    themeCssPath?: string;
+    brandMarkPath?: string;
+    artboardWidth?: number;
+    artboardHeight?: number;
+  } = {},
+): string {
+  const artboardWidth = clampArtboardDimension(
+    options.artboardWidth ?? artboardWidthForStoryboard(sb),
+  );
+  const artboardHeight = clampArtboardDimension(
+    options.artboardHeight ?? estimateStoryboardHeight(sb, artboardWidth),
+  );
+  const themeCss = options.themeCssPath
+    ? inlineCssWithAbsoluteAssets(options.themeCssPath)
+    : "";
+  const markHtml = loadBrandMarkHtml(options.brandMarkPath || sb.brandMark);
+
+  const metaPills: string[] = [
+    `<span class="sb-pill"><strong>${sb.panels.length}</strong> panels</span>`,
+    `<span class="sb-pill"><strong>${sb.totalDuration.toFixed(1)}s</strong> · ${sb.totalFrames}f @ ${sb.fps}fps</span>`,
+    `<span class="sb-pill"><strong>${escapeHtml(sb.aspect)}</strong></span>`,
+  ];
+  if (sb.direction || sb.look) {
+    const da = [sb.direction, sb.look].filter(Boolean).join(" / ");
+    metaPills.push(`<span class="sb-pill">DA <strong>${escapeHtml(da)}</strong></span>`);
+  }
+  if (sb.lighting) {
+    metaPills.push(`<span class="sb-pill">Light <strong>${escapeHtml(sb.lighting)}</strong></span>`);
+  }
+  if (sb.camera) {
+    metaPills.push(`<span class="sb-pill">Camera <strong>${escapeHtml(sb.camera)}</strong></span>`);
+  }
+
+  const panelsHtml = sb.panels
+    .map((panel) => renderPanelArticleHtml(panel, sb.aspect))
     .join("\n");
 
   const hasBlocking = sb.panels.some((p) => p.frame.blocking !== false);
@@ -1443,6 +1485,93 @@ ${panelsHtml}
 </body>
 </html>
 `;
+}
+
+export interface RenderedPanelFrame {
+  id: string;
+  filename: string;
+  width: number;
+  height: number;
+  html: string;
+}
+
+/**
+ * Renders one standalone HTML artboard per panel (`P01.html`, `P02.html`, ...)
+ * sized uniformly across the strip so multi-artboard canvas viewers lay out
+ * every panel cleanly side by side without hitting single-frame height caps.
+ */
+export function renderPanelFramesHtml(
+  sb: NormalizedStoryboard,
+  options: {
+    themeCssPath?: string;
+    brandMarkPath?: string;
+    artboardWidth?: number;
+    artboardHeight?: number;
+  } = {},
+): RenderedPanelFrame[] {
+  const width = clampArtboardDimension(
+    options.artboardWidth ?? panelFrameWidthForAspect(sb.aspect),
+  );
+  const uniformHeight = clampArtboardDimension(
+    options.artboardHeight ??
+      Math.max(...sb.panels.map((p) => estimatePanelFrameHeight(sb, p, width))),
+  );
+  const themeCss = options.themeCssPath
+    ? inlineCssWithAbsoluteAssets(options.themeCssPath)
+    : "";
+  const markHtml = loadBrandMarkHtml(options.brandMarkPath || sb.brandMark);
+
+  const da = [sb.direction, sb.look].filter(Boolean).join(" / ");
+  const sharedMeta = [sb.aspect, da, sb.lighting, sb.camera].filter(Boolean).join(" · ");
+
+  return sb.panels.map((panel, idx) => {
+    const filename = panelFrameFilename(panel);
+    const label = `${panel.id} — ${panel.beat}`;
+    const legendItems = [
+      "<span>SOLID = UI action</span>",
+      "<span>HOLLOW / DASHED = camera</span>",
+      ...(panel.frame.blocking !== false ? ["<span>TOP PLAN = Katz blocking</span>"] : []),
+    ];
+    const html = `<!doctype html>
+<html lang="en" data-theme="${escapeHtml(sb.polarity)}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="pine-artboard" content="${width}x${uniformHeight}" data-label="${escapeHtml(label)}">
+<title>${escapeHtml(panel.id)} — ${escapeHtml(sb.title)}</title>
+<style>${DEFAULT_CSS}</style>
+${themeCss ? `<style>${themeCss}</style>` : ""}
+</head>
+<body class="sb-single" data-theme="${escapeHtml(sb.polarity)}">
+<main class="sb-sheet">
+  <header class="sb-header">
+    <div class="sb-header-left">
+      ${markHtml}
+      <div>
+        <div class="sb-kicker">Storyboard · Panel ${idx + 1} / ${sb.panels.length}</div>
+        <h1 class="sb-title">${escapeHtml(sb.title)}</h1>
+        ${sharedMeta ? `<p class="sb-subtitle">${escapeHtml(sharedMeta)}</p>` : ""}
+      </div>
+    </div>
+    <div class="sb-meta-strip">
+      <span class="sb-pill"><strong>${escapeHtml(panel.id)}</strong> · ${panel.duration.toFixed(1)}s</span>
+    </div>
+  </header>
+
+  ${renderPanelArticleHtml(panel, sb.aspect)}
+
+  <footer class="sb-footer">
+    <div class="sb-legend">
+      ${legendItems.join("\n      ")}
+    </div>
+    <span>${sb.totalDuration.toFixed(1)}s · ${sb.fps}fps</span>
+  </footer>
+</main>
+</body>
+</html>
+`;
+    return { id: panel.id, filename, width, height: uniformHeight, html };
+  });
 }
 
 /** Builds a starter storyboard.json object from a device-reel brief.json. */
@@ -1532,16 +1661,17 @@ function isValidPngFile(pngPath: string): boolean {
 }
 
 /**
- * Measures the exact rendered CSS height of `htmlPath` at `width` in headless Chrome
- * via CDP and (when `pngPath` is provided) captures a full-height 2x PNG with zero
- * clipping and zero trailing whitespace.
+ * Measures exact rendered CSS heights (at a compact 200px initial viewport height
+ * so `min-height: 100vh` never inflates the reading) and optionally captures a
+ * full-height 2x PNG of the full sheet in a single headless Chrome CDP session.
  */
 async function measureAndRasterizeViaCdp(
   chrome: string,
-  htmlPath: string,
-  width: number,
-  pngPath?: string,
-): Promise<number> {
+  opts: {
+    sheet?: { htmlPath: string; width: number; pngPath?: string };
+    panels?: Array<{ htmlPath: string; width: number }>;
+  },
+): Promise<{ sheetHeight?: number; panelHeights: number[] }> {
   const profileDir = mkdtempSync(join(tmpdir(), "reel-storyboard-cdp-"));
   const proc = spawn(
     chrome,
@@ -1657,75 +1787,83 @@ async function measureAndRasterizeViaCdp(
         ws!.send(JSON.stringify({ id, method, params }));
       });
 
-    await send("Page.enable");
-    await send("Emulation.setDeviceMetricsOverride", {
-      width,
-      height: 900,
-      deviceScaleFactor: 2,
-      mobile: false,
-    });
-
-    const loadDone = new Promise<void>((res, rej) => {
-      const timer = setTimeout(() => rej(new Error("Page.loadEventFired timeout")), 15_000);
-      const onMsg = (msg: Record<string, unknown>) => {
-        if (msg.method === "Page.loadEventFired") {
-          clearTimeout(timer);
-          listeners.delete(onMsg);
-          res();
-        }
-      };
-      listeners.add(onMsg);
-    });
-
-    await send("Page.navigate", { url: pathToFileURL(resolve(htmlPath)).href });
-    await loadDone;
-
-    const evalRes = await send("Runtime.evaluate", {
-      expression: `(async () => {
-        if (document.fonts && document.fonts.ready) await document.fonts.ready;
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        return Math.ceil(Math.max(
-          document.documentElement.scrollHeight,
-          document.body ? document.body.scrollHeight : 0,
-        ));
-      })()`,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-
-    const rawHeight = isObject(evalRes.result) ? Number(evalRes.result.value) : NaN;
-    if (!Number.isFinite(rawHeight) || rawHeight < 200) {
-      throw new Error(`unexpected measured storyboard height: ${String(rawHeight)}`);
-    }
-    const measuredHeight = Math.ceil(rawHeight);
-
-    if (pngPath) {
+    const measurePageHeight = async (filePath: string, width: number): Promise<number> => {
       await send("Emulation.setDeviceMetricsOverride", {
         width,
-        height: measuredHeight,
+        height: 200,
         deviceScaleFactor: 2,
         mobile: false,
       });
-      await send("Runtime.evaluate", {
-        expression: "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))",
+      const loadDone = new Promise<void>((res, rej) => {
+        const timer = setTimeout(() => rej(new Error("Page.loadEventFired timeout")), 15_000);
+        const onMsg = (msg: Record<string, unknown>) => {
+          if (msg.method === "Page.loadEventFired") {
+            clearTimeout(timer);
+            listeners.delete(onMsg);
+            res();
+          }
+        };
+        listeners.add(onMsg);
+      });
+      await send("Page.navigate", { url: pathToFileURL(resolve(filePath)).href });
+      await loadDone;
+      const evalRes = await send("Runtime.evaluate", {
+        expression: `(async () => {
+          if (document.fonts && document.fonts.ready) await document.fonts.ready;
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          return Math.ceil(Math.max(
+            document.documentElement.scrollHeight,
+            document.body ? document.body.scrollHeight : 0,
+          ));
+        })()`,
         awaitPromise: true,
+        returnByValue: true,
       });
-      const shot = await send("Page.captureScreenshot", {
-        format: "png",
-        fromSurface: true,
-        captureBeyondViewport: true,
-      });
-      if (typeof shot.data !== "string" || shot.data.length < 100) {
-        throw new Error("Chrome returned empty PNG data");
+      const rawHeight = isObject(evalRes.result) ? Number(evalRes.result.value) : NaN;
+      if (!Number.isFinite(rawHeight) || rawHeight < 200) {
+        throw new Error(`unexpected measured storyboard height: ${String(rawHeight)}`);
       }
-      mkdirSync(dirname(resolve(pngPath)), { recursive: true });
-      writeFileSync(pngPath, Buffer.from(shot.data, "base64"));
-      if (!isValidPngFile(pngPath)) {
-        throw new Error("captured PNG failed header validation");
+      return Math.ceil(rawHeight);
+    };
+
+    await send("Page.enable");
+
+    let sheetHeight: number | undefined;
+    if (opts.sheet) {
+      sheetHeight = await measurePageHeight(opts.sheet.htmlPath, opts.sheet.width);
+      if (opts.sheet.pngPath) {
+        await send("Emulation.setDeviceMetricsOverride", {
+          width: opts.sheet.width,
+          height: sheetHeight,
+          deviceScaleFactor: 2,
+          mobile: false,
+        });
+        await send("Runtime.evaluate", {
+          expression: "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))",
+          awaitPromise: true,
+        });
+        const shot = await send("Page.captureScreenshot", {
+          format: "png",
+          fromSurface: true,
+          captureBeyondViewport: true,
+        });
+        if (typeof shot.data !== "string" || shot.data.length < 100) {
+          throw new Error("Chrome returned empty PNG data");
+        }
+        mkdirSync(dirname(resolve(opts.sheet.pngPath)), { recursive: true });
+        writeFileSync(opts.sheet.pngPath, Buffer.from(shot.data, "base64"));
+        if (!isValidPngFile(opts.sheet.pngPath)) {
+          throw new Error("captured PNG failed header validation");
+        }
       }
     }
 
-    return measuredHeight;
+    const panelHeights: number[] = [];
+    for (const panel of opts.panels ?? []) {
+      panelHeights.push(await measurePageHeight(panel.htmlPath, panel.width));
+    }
+
+    return { sheetHeight, panelHeights };
   } finally {
     try {
       ws?.close();
@@ -1741,32 +1879,54 @@ async function measureAndRasterizeViaCdp(
   }
 }
 
-async function rasterizeHtmlToPng(
-  htmlPath: string,
-  pngPath: string,
+async function rasterizeAndMeasure(
   sb: NormalizedStoryboard,
-): Promise<{ width: number; height: number }> {
+  opts: {
+    sheetHtmlPath: string;
+    pngPath?: string;
+    panelFiles?: Array<{ htmlPath: string; width: number }>;
+  },
+): Promise<{ sheetWidth: number; sheetHeight?: number; panelHeights: number[] }> {
   const chrome = findChromeBinary();
+  const sheetWidth = artboardWidthForStoryboard(sb);
   if (!chrome) {
-    throw new ReelError(
-      "cannot rasterize --png: no Chrome/Chromium binary found (set CHROME_PATH or inspect the HTML output)",
-    );
+    if (opts.pngPath) {
+      throw new ReelError(
+        "cannot rasterize --png: no Chrome/Chromium binary found (set CHROME_PATH or inspect the HTML output)",
+      );
+    }
+    return { sheetWidth, panelHeights: [] };
   }
-  const width = artboardWidthForStoryboard(sb);
-  const fallbackHeight = estimateStoryboardHeight(sb, width);
+  const fallbackHeight = estimateStoryboardHeight(sb, sheetWidth);
 
   if (typeof globalThis.WebSocket === "function") {
     try {
-      const measuredHeight = await measureAndRasterizeViaCdp(chrome, htmlPath, width, pngPath);
-      return { width, height: measuredHeight };
+      const measured = await measureAndRasterizeViaCdp(chrome, {
+        sheet: opts.pngPath
+          ? { htmlPath: opts.sheetHtmlPath, width: sheetWidth, pngPath: opts.pngPath }
+          : undefined,
+        panels: opts.panelFiles,
+      });
+      return {
+        sheetWidth,
+        sheetHeight: measured.sheetHeight,
+        panelHeights: measured.panelHeights,
+      };
     } catch {
+      if (!opts.pngPath) {
+        return { sheetWidth, panelHeights: [] };
+      }
       // Fall back to Chrome's CLI --screenshot using our text-aware height estimate.
     }
   }
 
+  if (!opts.pngPath) {
+    return { sheetWidth, panelHeights: [] };
+  }
+
   const profileDir = mkdtempSync(join(tmpdir(), "reel-storyboard-chrome-"));
   try {
-    mkdirSync(dirname(resolve(pngPath)), { recursive: true });
+    mkdirSync(dirname(resolve(opts.pngPath)), { recursive: true });
     const res = spawnSync(
       chrome,
       [
@@ -1782,20 +1942,20 @@ async function rasterizeHtmlToPng(
         "--no-default-browser-check",
         "--hide-scrollbars",
         `--user-data-dir=${profileDir}`,
-        `--window-size=${width},${fallbackHeight}`,
+        `--window-size=${sheetWidth},${fallbackHeight}`,
         "--force-device-scale-factor=2",
         "--virtual-time-budget=1500",
-        `--screenshot=${resolve(pngPath)}`,
-        pathToFileURL(resolve(htmlPath)).href,
+        `--screenshot=${resolve(opts.pngPath)}`,
+        pathToFileURL(resolve(opts.sheetHtmlPath)).href,
       ],
       { encoding: "utf8", timeout: 30_000 },
     );
     // macOS Chrome --headless=new occasionally hits its teardown watchdog after
     // flushing the complete PNG to disk. Accept only when a valid PNG was written.
-    if (!isValidPngFile(pngPath)) {
+    if (!isValidPngFile(opts.pngPath)) {
       throw new ReelError(`Chrome screenshot failed: ${res.stderr.trim() || `exit ${res.status}`}`);
     }
-    return { width, height: fallbackHeight };
+    return { sheetWidth, sheetHeight: fallbackHeight, panelHeights: [] };
   } finally {
     rmSync(profileDir, { recursive: true, force: true });
   }
@@ -1812,6 +1972,7 @@ if (
       options: {
         out: { type: "string" },
         png: { type: "string" },
+        "panels-dir": { type: "string" },
         "theme-css": { type: "string" },
         "brand-mark": { type: "string" },
         polarity: { type: "string" },
@@ -1835,7 +1996,7 @@ if (
         mkdirSync(dirname(resolve(target)), { recursive: true });
         writeFileSync(target, `${JSON.stringify(starter, null, 2)}\n`, "utf8");
         console.log(`wrote ${target} (${(starter.panels as unknown[]).length} panels)`);
-        if (values.check && !values.out && !values.png) return;
+        if (values.check && !values.out && !values.png && !values["panels-dir"]) return;
       }
 
       const raw = readJson(inputPath);
@@ -1891,18 +2052,62 @@ if (
       mkdirSync(dirname(resolve(outHtml)), { recursive: true });
       writeFileSync(outHtml, html, "utf8");
 
-      const outPng = text(values, "png");
-      if (outPng) {
-        const measured = await rasterizeHtmlToPng(outHtml, outPng, storyboard);
-        // Add a modest vertical margin (+24px) for sandboxed viewers using system fallback fonts.
-        const updatedHtml = updateArtboardMeta(html, measured.width, measured.height + 24);
-        if (updatedHtml !== html) {
-          writeFileSync(outHtml, updatedHtml, "utf8");
+      const panelsDir = text(values, "panels-dir");
+      const writtenPanels: Array<{ path: string; filename: string; width: number; html: string }> =
+        [];
+      if (panelsDir) {
+        mkdirSync(resolve(panelsDir), { recursive: true });
+        const frames = renderPanelFramesHtml(storyboard, {
+          themeCssPath: themeCss,
+          brandMarkPath: resolvedMark,
+        });
+        for (const frame of frames) {
+          const panelPath = join(resolve(panelsDir), frame.filename);
+          writeFileSync(panelPath, frame.html, "utf8");
+          writtenPanels.push({
+            path: panelPath,
+            filename: frame.filename,
+            width: frame.width,
+            html: frame.html,
+          });
         }
       }
 
+      const outPng = text(values, "png");
+      if (outPng || writtenPanels.length > 0) {
+        const measured = await rasterizeAndMeasure(storyboard, {
+          sheetHtmlPath: outHtml,
+          pngPath: outPng,
+          panelFiles: writtenPanels.map((p) => ({ htmlPath: p.path, width: p.width })),
+        });
+        // Add a modest vertical margin (+24px) for sandboxed viewers using system fallback fonts.
+        if (measured.sheetHeight !== undefined) {
+          const updatedHtml = updateArtboardMeta(
+            html,
+            measured.sheetWidth,
+            measured.sheetHeight + 24,
+          );
+          if (updatedHtml !== html) {
+            writeFileSync(outHtml, updatedHtml, "utf8");
+          }
+        }
+        if (measured.panelHeights.length === writtenPanels.length && writtenPanels.length > 0) {
+          const uniformHeight = Math.max(...measured.panelHeights) + 24;
+          for (const panel of writtenPanels) {
+            const updatedPanel = updateArtboardMeta(panel.html, panel.width, uniformHeight);
+            if (updatedPanel !== panel.html) {
+              writeFileSync(panel.path, updatedPanel, "utf8");
+            }
+          }
+        }
+      }
+
+      const panelSummary =
+        writtenPanels.length > 0
+          ? ` and ${writtenPanels.length} panel frames in ${panelsDir} (${writtenPanels.map((p) => p.filename).join(", ")})`
+          : "";
       console.log(
-        `wrote ${outHtml}${outPng ? ` and ${outPng}` : ""} (${storyboard.panels.length} panels, ${storyboard.totalDuration.toFixed(1)}s @ ${storyboard.fps}fps)`,
+        `wrote ${outHtml}${outPng ? ` and ${outPng}` : ""}${panelSummary} (${storyboard.panels.length} panels, ${storyboard.totalDuration.toFixed(1)}s @ ${storyboard.fps}fps)`,
       );
     },
   );
