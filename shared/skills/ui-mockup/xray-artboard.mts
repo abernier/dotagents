@@ -7,7 +7,7 @@
  * Subcommands:
  *   xray-artboard snapshot --spec <file|-> --out-dir <dir> [--chrome <path>] [--no-gate]
  *   xray-artboard snapshot --url <url> --out-dir <dir> [--name <slug>] [--label <title>] [--mobile WxH] [--desktop WxH] [--wait-selector <css>] [--settle-ms <n>] [--chrome <path>] [--no-gate]
- *   xray-artboard render --spec <file|-> [--out-dir <dir>] [--no-check-assets]
+ *   xray-artboard render --spec <file|-> [--out-dir <dir>] [--no-check-assets] [--allow-empty-zones]
  *   xray-artboard check-gate <report.json|->
  *   xray-artboard --help
  */
@@ -127,7 +127,15 @@ function validateZone(
   return errors;
 }
 
-export function validateArtboardSpec(spec: ArtboardSpec): string[] {
+export interface ValidateArtboardOptions {
+  /** Reject frames whose `zones` array is missing or empty (enabled by default in `xray-artboard render`). */
+  requireZones?: boolean;
+}
+
+export function validateArtboardSpec(
+  spec: ArtboardSpec,
+  opts: ValidateArtboardOptions = {},
+): string[] {
   const errors: string[] = [];
   const screenFile = spec.file || "<unnamed>";
 
@@ -160,6 +168,11 @@ export function validateArtboardSpec(spec: ArtboardSpec): string[] {
     }
     if (!Number.isFinite(frame.height) || frame.height <= 0) {
       errors.push(`${screenFile} (${name}): "height" must be positive`);
+    }
+    if (opts.requireZones && (!frame.zones || frame.zones.length === 0)) {
+      errors.push(
+        `${screenFile} (${name}): at least one X-Ray zone is required (pass --allow-empty-zones to bypass)`,
+      );
     }
     for (const [idx, zone] of (frame.zones ?? []).entries()) {
       errors.push(...validateZone(zone, frame, name, idx, screenFile));
@@ -584,7 +597,7 @@ function usage(): string {
     "Usage:",
     "  xray-artboard snapshot --spec <file|-> --out-dir <dir> [--chrome <path>] [--no-gate]",
     "  xray-artboard snapshot --url <http://127.0.0.1:...> --out-dir <dir> [--name <slug>] [--label <title>] [--mobile WxH] [--desktop WxH] [--wait-selector <css>] [--settle-ms <n>] [--chrome <path>] [--no-gate]",
-    "  xray-artboard render --spec <file|-> [--out-dir <dir>] [--no-check-assets]",
+    "  xray-artboard render --spec <file|-> [--out-dir <dir>] [--no-check-assets] [--allow-empty-zones]",
     "  xray-artboard check-gate <report.json|->",
   ].join("\n");
 }
@@ -603,6 +616,7 @@ export function runCli(argv: string[]): number {
         spec: { type: "string" },
         "out-dir": { type: "string", default: "." },
         "no-check-assets": { type: "boolean", default: false },
+        "allow-empty-zones": { type: "boolean", default: false },
       },
       strict: true,
     });
@@ -614,10 +628,11 @@ export function runCli(argv: string[]): number {
     const outDir = path.resolve(values["out-dir"] ?? ".");
     const specs = normalizeSpecs(readJsonInput(values.spec));
     const checkAssets = !values["no-check-assets"];
+    const requireZones = !values["allow-empty-zones"];
 
     const allErrors: string[] = [];
     for (const spec of specs) {
-      allErrors.push(...validateArtboardSpec(spec));
+      allErrors.push(...validateArtboardSpec(spec, { requireZones }));
       if (checkAssets) {
         for (const frame of [spec.mobile, spec.desktop]) {
           if (!frame?.image) continue;

@@ -43,7 +43,14 @@ xray-artboard check-gate gate-report.json
 xray-artboard render --spec spec.json --out-dir <artboard-dir>
 ```
 
-`xray-artboard render` rejects canvas clipping and out-of-bounds zones before writing `1700×960` HTML artboards for 2× PNG export.
+`xray-artboard render` rejects canvas clipping, out-of-bounds zones, and empty `zones` arrays (pass `--allow-empty-zones` only for intentional unchanged baselines) before writing `1700×960` HTML artboards for 2× PNG export.
+
+### X-Ray zone accuracy rules
+
+- **Scope every selector to the feature container** (e.g. `[data-slot="code-panel"] [role="tablist"]`, never bare `[role="tablist"]` or `button` that match outer app chrome).
+- **Measure strictly after settle, immediately before capture**: finish all layout/image/transition waits first, then read `getBoundingClientRect()` / `boundingBox()`, then call `screenshot({ animations: "disabled" })` with zero wait in between.
+- **Never eyeball coordinates or silently drop missing zones**: throw if any target selector is missing or zero-sized so stale selectors get fixed against the real DOM.
+- **Verify every exported artboard (100% of screens, Mobile + Desktop)** before uploading: confirm each box tightly frames its labeled control with zero clipped or overlapping `.xr-note` pills.
 
 ## 3. Attach to the PR body and clean up
 

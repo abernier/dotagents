@@ -94,6 +94,16 @@ test("validateArtboardSpec rejects out-of-bounds X-Ray zones", () => {
   assert.ok(errors.some((e) => e.includes("exceeds frame width 390")));
 });
 
+test("validateArtboardSpec requireZones flags frames with empty or missing zones", () => {
+  const errors = validateArtboardSpec(
+    sampleSpec({
+      mobile: { image: "assets/m.png", width: 390, height: 790, zones: [] },
+    }),
+    { requireZones: true },
+  );
+  assert.ok(errors.some((e) => e.includes("at least one X-Ray zone")));
+});
+
 test("validateDomGateReport passes clean captures and flags defects", () => {
   assert.deepEqual(
     validateDomGateReport([
@@ -179,6 +189,46 @@ test("CLI render writes artboards and verifies assets, check-gate exits cleanly"
     );
     assert.equal(missingAssetRes.status, 1);
     assert.match(missingAssetRes.stderr, /missing image asset/);
+
+    fs.writeFileSync(path.join(dir, "assets/01-desktop.png"), "png");
+    const emptySpecPath = path.join(dir, "empty-zones.json");
+    fs.writeFileSync(
+      emptySpecPath,
+      JSON.stringify({
+        screens: [
+          sampleSpec({
+            mobile: {
+              image: "assets/01-mobile.png",
+              width: 390,
+              height: 790,
+              zones: [],
+            },
+          }),
+        ],
+      }),
+      "utf8",
+    );
+    const emptyZonesRes = spawnSync(
+      binPath,
+      ["render", "--spec", emptySpecPath, "--out-dir", dir],
+      { encoding: "utf8" },
+    );
+    assert.equal(emptyZonesRes.status, 1);
+    assert.match(emptyZonesRes.stderr, /at least one X-Ray zone/);
+
+    const allowedEmptyRes = spawnSync(
+      binPath,
+      [
+        "render",
+        "--spec",
+        emptySpecPath,
+        "--out-dir",
+        dir,
+        "--allow-empty-zones",
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(allowedEmptyRes.status, 0, allowedEmptyRes.stderr);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
