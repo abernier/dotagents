@@ -13,6 +13,8 @@ import {
   inferCameraArrows,
   inferDeviceType,
   initStoryboardFromBrief,
+  panelFrameFilename,
+  renderPanelFramesHtml,
   updateArtboardMeta,
   validateStoryboard,
 } from "./reel.storyboard.mts";
@@ -272,4 +274,40 @@ test("estimateStoryboardHeight and updateArtboardMeta scale cleanly with board l
     1730,
   );
   assert.equal(updated, `<meta name="pine-artboard" content="1280x1730" data-label="Test">`);
+});
+
+test("reel-storyboard --panels-dir writes uniform per-panel HTML artboards alongside the full sheet", () => {
+  const dir = scratchDirectory();
+  const run = command("reel-storyboard", dir);
+  const outHtml = join(dir, "storyboard.html");
+  const panelsDir = join(dir, "panels");
+
+  const res = run([exampleBoard, "--out", outHtml, "--panels-dir", panelsDir]);
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /3 panel frames.*P01\.html, P02\.html, P03\.html/);
+
+  const raw = JSON.parse(readFileSync(exampleBoard, "utf8"));
+  const { storyboard } = validateStoryboard(raw);
+  assert.ok(storyboard);
+  const rendered = renderPanelFramesHtml(storyboard);
+  assert.equal(rendered.length, 3);
+  assert.equal(panelFrameFilename(storyboard.panels[0]), "P01.html");
+
+  const heights = new Set<number>();
+  for (const id of ["P01", "P02", "P03"]) {
+    const pPath = join(panelsDir, `${id}.html`);
+    assert.ok(existsSync(pPath), `missing ${id}.html`);
+    const html = readFileSync(pPath, "utf8");
+    assert.match(html, new RegExp(`data-panel-id="${id}"`));
+    assert.match(html, /class="sb-single"/);
+    const meta = /<meta name="pine-artboard" content="(\d+)x(\d+)" data-label="([^"]+)"/.exec(
+      html,
+    );
+    assert.ok(meta, `${id}.html should include pine-artboard meta`);
+    assert.equal(Number(meta[1]), 760);
+    assert.ok(Number(meta[2]) >= 540 && Number(meta[2]) <= 4096);
+    assert.ok(meta[3].startsWith(`${id} — `));
+    heights.add(Number(meta[2]));
+  }
+  assert.equal(heights.size, 1, "all panel artboards in a strip should share uniform height");
 });
