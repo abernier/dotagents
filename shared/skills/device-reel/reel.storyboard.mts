@@ -15,7 +15,7 @@
 //
 // Exit 0 on success, 1 when storyboard.json is invalid or rasterization fails,
 // 125 on bad arguments or unreadable files.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -1213,11 +1213,116 @@ body {
 }
 `;
 
+/** Default artboard CSS width matching the board's column count. */
+export function artboardWidthForStoryboard(sb: NormalizedStoryboard): number {
+  if (sb.columns <= 1) return 840;
+  if (sb.columns === 2) return 1280;
+  if (sb.columns === 3) return 1640;
+  return 1744;
+}
+
+/** Clamps an artboard dimension to the range supported by canvas/design viewers (200..4096). */
+function clampArtboardDimension(value: number): number {
+  return Math.min(4096, Math.max(200, Math.ceil(value)));
+}
+
+/**
+ * Estimates the full rendered CSS height of a shooting board at `width` pixels
+ * so standalone HTML artboards (e.g. `<meta name="pine-artboard">`) and offline
+ * fallbacks never clip bottom rows or long panel descriptions.
+ */
+export function estimateStoryboardHeight(
+  sb: NormalizedStoryboard,
+  width = artboardWidthForStoryboard(sb),
+): number {
+  const padX = 64;
+  const padY = 64;
+  const gap = 18;
+  const sheetWidth = Math.min(Math.max(320, width - padX), 1680);
+  const panelWidth = Math.max(260, (sheetWidth - gap * (sb.columns - 1)) / sb.columns);
+  const vb = viewBoxForAspect(sb.aspect);
+  const stageHeight = Math.ceil(panelWidth * (vb.h / vb.w));
+
+  const pillCount =
+    3 + (sb.direction || sb.look ? 1 : 0) + (sb.lighting ? 1 : 0) + (sb.camera ? 1 : 0);
+  const headerHeight =
+    96 + (sb.subtitle ? Math.ceil(sb.subtitle.length / 72) * 20 : 0) + (pillCount > 4 ? 32 : 0);
+  const footerHeight = 56;
+
+  const charsHalf = Math.max(20, Math.floor((panelWidth / 2 - 24) / 6.7));
+  const charsWide = Math.max(44, Math.floor((panelWidth - 24) / 6.7));
+  const beatChars = Math.max(22, Math.floor((panelWidth - 175) / 7.1));
+
+  let gridHeight = 0;
+  const rows = Math.ceil(sb.panels.length / sb.columns);
+  for (let row = 0; row < rows; row++) {
+    let maxPanelH = 0;
+    const start = row * sb.columns;
+    const end = Math.min(sb.panels.length, start + sb.columns);
+    for (let i = start; i < end; i++) {
+      const panel = sb.panels[i];
+      const beatLines = Math.max(1, Math.ceil(panel.beat.length / beatChars));
+      const panelHeadH = 22 + beatLines * 17;
+      const framingText = [
+        panel.shotSize,
+        panel.mode.toUpperCase(),
+        panel.device,
+        panel.lens,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const row1Lines = Math.max(
+        1,
+        Math.ceil(framingText.length / charsHalf),
+        Math.ceil(panel.cameraMove.length / charsHalf),
+      );
+      const row2Lines = Math.max(1, Math.ceil(panel.action.length / charsWide));
+      const row3Lines = Math.max(
+        1,
+        Math.ceil(panel.audio.length / charsHalf),
+        Math.ceil(panel.transition.length / charsHalf),
+      );
+      const row4H = panel.notes
+        ? 30 + Math.max(1, Math.ceil(panel.notes.length / charsWide)) * 17
+        : 0;
+      const fieldsH =
+        30 + row1Lines * 16 + (30 + row2Lines * 17) + (30 + row3Lines * 16) + row4H;
+      const panelH = panelHeadH + stageHeight + fieldsH + 28;
+      if (panelH > maxPanelH) maxPanelH = panelH;
+    }
+    gridHeight += maxPanelH;
+    if (row > 0) gridHeight += gap;
+  }
+
+  return Math.max(820, Math.ceil(padY + headerHeight + gap + gridHeight + gap + footerHeight + 32));
+}
+
+/** Updates the `<meta name="pine-artboard" content="WxH">` dimensions inside rendered HTML. */
+export function updateArtboardMeta(html: string, width: number, height: number): string {
+  const w = clampArtboardDimension(width);
+  const h = clampArtboardDimension(height);
+  return html.replace(
+    /(<meta\s+name="pine-artboard"\s+content=")\d+x\d+(")/i,
+    `$1${w}x${h}$2`,
+  );
+}
+
 /** Renders a normalized storyboard into a standalone HTML shooting board. */
 export function renderStoryboardHtml(
   sb: NormalizedStoryboard,
-  options: { themeCssPath?: string; brandMarkPath?: string } = {},
+  options: {
+    themeCssPath?: string;
+    brandMarkPath?: string;
+    artboardWidth?: number;
+    artboardHeight?: number;
+  } = {},
 ): string {
+  const artboardWidth = clampArtboardDimension(
+    options.artboardWidth ?? artboardWidthForStoryboard(sb),
+  );
+  const artboardHeight = clampArtboardDimension(
+    options.artboardHeight ?? estimateStoryboardHeight(sb, artboardWidth),
+  );
   const themeCss = options.themeCssPath
     ? inlineCssWithAbsoluteAssets(options.themeCssPath)
     : "";
@@ -1305,6 +1410,7 @@ export function renderStoryboardHtml(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="pine-artboard" content="${artboardWidth}x${artboardHeight}" data-label="${escapeHtml(sb.title)}">
 <title>${escapeHtml(sb.title)} — Storyboard</title>
 <style>${DEFAULT_CSS}</style>
 ${themeCss ? `<style>${themeCss}</style>` : ""}
@@ -1415,17 +1521,248 @@ function findChromeBinary(): string | null {
   return null;
 }
 
-function rasterizeHtmlToPng(htmlPath: string, pngPath: string, sb: NormalizedStoryboard) {
+function isValidPngFile(pngPath: string): boolean {
+  return (
+    existsSync(pngPath) &&
+    statSync(pngPath).size > 100 &&
+    readFileSync(pngPath)
+      .subarray(0, 8)
+      .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  );
+}
+
+/**
+ * Measures the exact rendered CSS height of `htmlPath` at `width` in headless Chrome
+ * via CDP and (when `pngPath` is provided) captures a full-height 2x PNG with zero
+ * clipping and zero trailing whitespace.
+ */
+async function measureAndRasterizeViaCdp(
+  chrome: string,
+  htmlPath: string,
+  width: number,
+  pngPath?: string,
+): Promise<number> {
+  const profileDir = mkdtempSync(join(tmpdir(), "reel-storyboard-cdp-"));
+  const proc = spawn(
+    chrome,
+    [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-sandbox",
+      "--disable-background-networking",
+      "--disable-breakpad",
+      "--disable-crash-reporter",
+      "--disable-sync",
+      "--disable-extensions",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--hide-scrollbars",
+      "--remote-debugging-port=0",
+      `--user-data-dir=${profileDir}`,
+      "about:blank",
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+
+  let ws: WebSocket | undefined;
+  try {
+    let stderr = "";
+    const browserWsUrl = await new Promise<string>((res, rej) => {
+      const timer = setTimeout(
+        () => rej(new Error(`timed out starting headless Chrome: ${stderr.trim()}`)),
+        15_000,
+      );
+      proc.stderr.on("data", (chunk: Buffer) => {
+        stderr += chunk.toString("utf8");
+        const match = /DevTools listening on (ws:\/\/[^\s]+)/.exec(stderr);
+        if (match) {
+          clearTimeout(timer);
+          res(match[1]);
+        }
+      });
+      proc.once("error", (err) => {
+        clearTimeout(timer);
+        rej(err);
+      });
+      proc.once("exit", (code) => {
+        clearTimeout(timer);
+        rej(new Error(`Chrome exited (${code}): ${stderr.trim()}`));
+      });
+    });
+
+    const port = new URL(browserWsUrl).port;
+    const targetsResp = await fetch(`http://127.0.0.1:${port}/json/list`);
+    if (!targetsResp.ok) throw new Error(`CDP target list failed (${targetsResp.status})`);
+    const targets = (await targetsResp.json()) as Array<{
+      type: string;
+      webSocketDebuggerUrl?: string;
+    }>;
+    const pageTarget = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
+    if (!pageTarget?.webSocketDebuggerUrl) {
+      throw new Error("no page target found in headless Chrome");
+    }
+
+    ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+    await new Promise<void>((res, rej) => {
+      const timer = setTimeout(() => rej(new Error("CDP WebSocket open timeout")), 10_000);
+      ws!.onopen = () => {
+        clearTimeout(timer);
+        res();
+      };
+      ws!.onerror = (ev) => {
+        clearTimeout(timer);
+        rej(new Error(`CDP WebSocket error: ${String(ev)}`));
+      };
+    });
+
+    let nextId = 1;
+    const pending = new Map<
+      number,
+      { res: (value: Record<string, unknown>) => void; rej: (err: Error) => void }
+    >();
+    const listeners = new Set<(msg: Record<string, unknown>) => void>();
+
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
+      if (typeof msg.id === "number" && pending.has(msg.id)) {
+        const entry = pending.get(msg.id)!;
+        pending.delete(msg.id);
+        if (isObject(msg.error)) {
+          entry.rej(new Error(String(msg.error.message ?? "CDP error")));
+        } else {
+          entry.res((isObject(msg.result) ? msg.result : {}) as Record<string, unknown>);
+        }
+      } else if (typeof msg.method === "string") {
+        for (const fn of listeners) fn(msg);
+      }
+    };
+
+    const send = (method: string, params: Record<string, unknown> = {}) =>
+      new Promise<Record<string, unknown>>((res, rej) => {
+        const id = nextId++;
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          rej(new Error(`CDP ${method} timed out`));
+        }, 20_000);
+        pending.set(id, {
+          res: (val) => {
+            clearTimeout(timer);
+            res(val);
+          },
+          rej: (err) => {
+            clearTimeout(timer);
+            rej(err);
+          },
+        });
+        ws!.send(JSON.stringify({ id, method, params }));
+      });
+
+    await send("Page.enable");
+    await send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: 900,
+      deviceScaleFactor: 2,
+      mobile: false,
+    });
+
+    const loadDone = new Promise<void>((res, rej) => {
+      const timer = setTimeout(() => rej(new Error("Page.loadEventFired timeout")), 15_000);
+      const onMsg = (msg: Record<string, unknown>) => {
+        if (msg.method === "Page.loadEventFired") {
+          clearTimeout(timer);
+          listeners.delete(onMsg);
+          res();
+        }
+      };
+      listeners.add(onMsg);
+    });
+
+    await send("Page.navigate", { url: pathToFileURL(resolve(htmlPath)).href });
+    await loadDone;
+
+    const evalRes = await send("Runtime.evaluate", {
+      expression: `(async () => {
+        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return Math.ceil(Math.max(
+          document.documentElement.scrollHeight,
+          document.body ? document.body.scrollHeight : 0,
+        ));
+      })()`,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+
+    const rawHeight = isObject(evalRes.result) ? Number(evalRes.result.value) : NaN;
+    if (!Number.isFinite(rawHeight) || rawHeight < 200) {
+      throw new Error(`unexpected measured storyboard height: ${String(rawHeight)}`);
+    }
+    const measuredHeight = Math.ceil(rawHeight);
+
+    if (pngPath) {
+      await send("Emulation.setDeviceMetricsOverride", {
+        width,
+        height: measuredHeight,
+        deviceScaleFactor: 2,
+        mobile: false,
+      });
+      await send("Runtime.evaluate", {
+        expression: "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))",
+        awaitPromise: true,
+      });
+      const shot = await send("Page.captureScreenshot", {
+        format: "png",
+        fromSurface: true,
+        captureBeyondViewport: true,
+      });
+      if (typeof shot.data !== "string" || shot.data.length < 100) {
+        throw new Error("Chrome returned empty PNG data");
+      }
+      mkdirSync(dirname(resolve(pngPath)), { recursive: true });
+      writeFileSync(pngPath, Buffer.from(shot.data, "base64"));
+      if (!isValidPngFile(pngPath)) {
+        throw new Error("captured PNG failed header validation");
+      }
+    }
+
+    return measuredHeight;
+  } finally {
+    try {
+      ws?.close();
+    } catch {
+      // Ignore close errors during teardown.
+    }
+    try {
+      proc.kill("SIGKILL");
+    } catch {
+      // Process already exited.
+    }
+    rmSync(profileDir, { recursive: true, force: true });
+  }
+}
+
+async function rasterizeHtmlToPng(
+  htmlPath: string,
+  pngPath: string,
+  sb: NormalizedStoryboard,
+): Promise<{ width: number; height: number }> {
   const chrome = findChromeBinary();
   if (!chrome) {
     throw new ReelError(
       "cannot rasterize --png: no Chrome/Chromium binary found (set CHROME_PATH or inspect the HTML output)",
     );
   }
-  const rows = Math.ceil(sb.panels.length / sb.columns);
-  const width = sb.columns >= 3 ? 1640 : 1280;
-  const rowHeight = sb.aspect === "9:16" ? 780 : 620;
-  const height = Math.max(820, 185 + rows * rowHeight);
+  const width = artboardWidthForStoryboard(sb);
+  const fallbackHeight = estimateStoryboardHeight(sb, width);
+
+  if (typeof globalThis.WebSocket === "function") {
+    try {
+      const measuredHeight = await measureAndRasterizeViaCdp(chrome, htmlPath, width, pngPath);
+      return { width, height: measuredHeight };
+    } catch {
+      // Fall back to Chrome's CLI --screenshot using our text-aware height estimate.
+    }
+  }
 
   const profileDir = mkdtempSync(join(tmpdir(), "reel-storyboard-chrome-"));
   try {
@@ -1445,7 +1782,7 @@ function rasterizeHtmlToPng(htmlPath: string, pngPath: string, sb: NormalizedSto
         "--no-default-browser-check",
         "--hide-scrollbars",
         `--user-data-dir=${profileDir}`,
-        `--window-size=${width},${height}`,
+        `--window-size=${width},${fallbackHeight}`,
         "--force-device-scale-factor=2",
         "--virtual-time-budget=1500",
         `--screenshot=${resolve(pngPath)}`,
@@ -1455,15 +1792,10 @@ function rasterizeHtmlToPng(htmlPath: string, pngPath: string, sb: NormalizedSto
     );
     // macOS Chrome --headless=new occasionally hits its teardown watchdog after
     // flushing the complete PNG to disk. Accept only when a valid PNG was written.
-    const hasValidPng =
-      existsSync(pngPath) &&
-      statSync(pngPath).size > 100 &&
-      readFileSync(pngPath)
-        .subarray(0, 8)
-        .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-    if (!hasValidPng) {
+    if (!isValidPngFile(pngPath)) {
       throw new ReelError(`Chrome screenshot failed: ${res.stderr.trim() || `exit ${res.status}`}`);
     }
+    return { width, height: fallbackHeight };
   } finally {
     rmSync(profileDir, { recursive: true, force: true });
   }
@@ -1488,7 +1820,7 @@ if (
         "init-from": { type: "string" },
       },
     },
-    (values, positionals) => {
+    async (values, positionals) => {
       if (positionals.length > 1) {
         throw new UsageError("expected at most one storyboard.json path");
       }
@@ -1561,7 +1893,12 @@ if (
 
       const outPng = text(values, "png");
       if (outPng) {
-        rasterizeHtmlToPng(outHtml, outPng, storyboard);
+        const measured = await rasterizeHtmlToPng(outHtml, outPng, storyboard);
+        // Add a modest vertical margin (+24px) for sandboxed viewers using system fallback fonts.
+        const updatedHtml = updateArtboardMeta(html, measured.width, measured.height + 24);
+        if (updatedHtml !== html) {
+          writeFileSync(outHtml, updatedHtml, "utf8");
+        }
       }
 
       console.log(

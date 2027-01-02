@@ -195,6 +195,7 @@ while `device-reel` owns the canonical film grammar and generator:
 Bootstrap from an existing brief with `reel-storyboard storyboard.json --init-from brief.json`,
 refine panels (see `storyboard.example.json`), then render with
 `reel-storyboard storyboard.json --out storyboard.html [--png storyboard.png] [--theme-css <brand.css>]`.
+`reel-storyboard` emits `<meta name="pine-artboard" content="WxH">` sized for the full sheet (and with `--png`, measures the exact rendered scroll height in headless Chrome via CDP so neither the PNG nor HTML canvas viewers clip bottom rows).
 
 ## The film on disk
 
